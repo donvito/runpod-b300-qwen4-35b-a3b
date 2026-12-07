@@ -1,0 +1,15 @@
+{
+  "fixture": "SYNTHETIC TEST DATA ONLY",
+  "completed": 4,
+  "input_lens": [64, 64, 64, 64],
+  "output_lens": [16, 16, 16, 16],
+  "errors": ["", "", "", ""],
+  "total_output_tokens": 64,
+  "output_throughput": 100,
+  "p50_ttft_ms": 20,
+  "p95_ttft_ms": 40,
+  "p50_tpot_ms": 3,
+  "p95_tpot_ms": 6,
+  "p50_e2el_ms": 65,
+  "p95_e2el_ms": 130
+}

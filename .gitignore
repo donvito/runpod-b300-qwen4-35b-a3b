@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.log
+*.safetensors
+__pycache__/
+.venv/
+.cache/
+hf/
+results/
+billing/
+evidence/
+data/

@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""Write sanitized test data in vLLM's result format."""
+import json
+import os
+from pathlib import Path
+import sys
+import time
+
+args = sys.argv[1:]
+
+
+def value(flag):
+    return args[args.index(flag) + 1]
+
+
+assert args[:2] == ["bench", "serve"]
+assert value("--metric-percentiles") == "50,95"
+assert value("--percentile-metrics") == "ttft,tpot,e2el"
+assert value("--ready-check-timeout-sec") == "0"
+assert "--save-result" in args and "--save-detailed" in args
+
+time.sleep(0.02)
+mode = os.getenv("STUB_MODE")
+if mode == "crash":
+    sys.exit(7)
+
+fixture = json.loads(Path(__file__).with_name("fixture.vllm.json").read_text())
+count = int(value("--num-prompts"))
+completed = count - 1 if mode == "partial" else count
+n_in = int(value("--random-input-len"))
+n_out = int(value("--random-output-len"))
+fixture.update(completed=completed, input_lens=[n_in] * completed,
+               output_lens=[n_out] * completed, total_output_tokens=n_out * completed)
+if mode == "partial":
+    fixture["errors"] = [""] * completed + ["synthetic error"]
+path = Path(value("--result-dir")) / value("--result-filename")
+path.write_text(json.dumps(fixture))
