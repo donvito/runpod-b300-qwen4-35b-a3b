@@ -21,6 +21,10 @@ MODEL = os.environ["MODEL"]
 BASE_URL = f"http://127.0.0.1:{os.environ['PORT']}"
 OUTPUT = 256
 HEADROOM = 1024
+BASELINE_INPUTS = (8192, 32768)
+BASELINE_CONCURRENCIES = (1, 4)
+CONTEXT_SIZES = {"128k": ("128K", 131072), "256k": ("256K", 262144),
+                 "near-1m": ("near 1M", None)}
 METRICS = [f"p{p}_{metric}_ms" for metric in ("ttft", "tpot", "e2el") for p in (50, 95)]
 SUMMARY = [
     "run_id", "phase", "input_target", "concurrency", "pass", "seed",
@@ -256,8 +260,10 @@ class Runner:
             status = self.attempt("tiny", 64, 4, 4, 16)
             if status:
                 return status
-            for length in (8192, 32768):
-                for concurrency in (1, 4):
+            lengths = (self.args.input_tokens,) if self.args.input_tokens else BASELINE_INPUTS
+            concurrencies = (self.args.concurrency,) if self.args.concurrency else BASELINE_CONCURRENCIES
+            for length in lengths:
+                for concurrency in concurrencies:
                     status = self.attempt("warmup", length, concurrency, concurrency, OUTPUT)
                     if status:
                         return status
@@ -276,8 +282,13 @@ class Runner:
         status = 0
         skipped = []
         near_million = min(self.args.cap, 1048576) - OUTPUT - HEADROOM
-        for label, length in (("128K", 131072), ("256K", 262144), ("near 1M", near_million)):
-            if length + OUTPUT + HEADROOM > self.args.cap or (label == "near 1M" and length < 983040):
+        sizes = (self.args.context_size,) if self.args.context_size else CONTEXT_SIZES
+        for size in sizes:
+            label, length = CONTEXT_SIZES[size]
+            if length is None:
+                length = near_million
+            if length + OUTPUT + HEADROOM > self.args.cap or (size == "near-1m" and length < 983040):
+                print(f"Skipping {label}: cap {self.args.cap} leaves insufficient headroom.", flush=True)
                 skipped.append({"case": label, "reason": "effective cap leaves insufficient headroom"})
                 continue
             attempt_status = self.attempt("context", length, 1, 1, OUTPUT)
@@ -286,7 +297,8 @@ class Runner:
                 break
             status = status or attempt_status
         write_json(self.directory / f"context-summary-{uuid4().hex}.json", {
-            "effective_cap": self.args.cap, "largest_successful_input": self.largest,
+            "effective_cap": self.args.cap, "context_size": self.args.context_size,
+            "largest_successful_input": self.largest,
             "skipped": skipped, "exit_code": status,
         })
         print(f"Largest successful input this invocation: {self.largest}")
@@ -313,6 +325,11 @@ def speed_metadata(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("smoke", "tiny", "baseline", "speed", "context"))
+    parser.add_argument("--input-tokens", type=int, choices=BASELINE_INPUTS,
+                        help="Run one baseline input size")
+    parser.add_argument("--concurrency", type=int, choices=BASELINE_CONCURRENCIES,
+                        help="Run one baseline concurrency")
+    parser.add_argument("--context-size", choices=CONTEXT_SIZES, help="Run one context probe")
     parser.add_argument("--passes", type=int, default=2, choices=(1, 2))
     parser.add_argument("--seed", type=int)
     parser.add_argument("--timeout", type=int, default=1800, help="Seconds per attempt")
@@ -331,6 +348,10 @@ def main():
         parser.error("Use a positive timeout and a seed between 0 and 2147483547")
     if args.mode == "context" and (args.cap is None or args.cap <= 65536):
         parser.error("Provide --cap from the server restarted with max-model-len auto")
+    if args.mode != "baseline" and (args.input_tokens or args.concurrency):
+        parser.error("--input-tokens and --concurrency apply to baseline mode")
+    if args.mode != "context" and args.context_size:
+        parser.error("--context-size applies to context mode")
     if args.mode != "speed" and args.speed_file:
         parser.error("--speed-file applies to speed mode")
     try:

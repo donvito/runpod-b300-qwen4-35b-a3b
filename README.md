@@ -2,6 +2,8 @@
 
 Deploy the pinned FP8 model and benchmark 8,192- and 32,768-token prompts at concurrency 1 and 4. Each case runs 32 requests per pass, two passes, and 256 output tokens per request.
 
+[Just run the model](docs/serve.md) for setup and a sample completion.
+
 ## 1. Prepare the model
 
 From a clean checkout on your Mac, with Bash and Python 3.9+:
@@ -43,8 +45,21 @@ bash scripts/smoke.sh && bash scripts/bench.sh baseline
 
 The runner checks four tiny requests, warms up each case, and saves per-attempt JSON, `summary.csv`, and `cost.csv` under `results/baseline/`.
 
+## Script reference
+
+| Script | Use |
+| --- | --- |
+| [`preload.sh`](scripts/preload.sh) | Download and verify the pinned FP8 checkpoint. |
+| [`serve.sh`](scripts/serve.sh) | Start vLLM on one B300 with a 65,536-token cap or `auto`. |
+| [`smoke.sh`](scripts/smoke.sh) | Check the API and send a short completion. |
+| [`bench.sh`](scripts/bench.sh) | Run the baseline, SPEED-Bench, or context probes. Use `--help` for options. |
+| [`prepare_speed.py`](scripts/prepare_speed.py) | Build a SPEED-Bench sample by category and prompt count. |
+| [`config.sh`](scripts/config.sh) | Shared model, cache, and port settings. Loaded by the shell scripts. |
+| [`runner.py`](scripts/runner.py) | Runs benchmark attempts and writes JSON, metrics, and costs. Called by the shell scripts. |
+
 ## Guides
 
+- [Recording walkthrough with one command per case](docs/walkthrough.md)
 - [Baseline settings and reruns](docs/baseline.md)
 - [Optional SPEED-Bench and context tests](docs/optional-benchmarks.md)
 - [Results, billing, and backup](docs/results.md)

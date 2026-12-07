@@ -25,8 +25,8 @@ with tempfile.TemporaryDirectory(prefix="b300-preflight-") as tmp:
     env.pop("MODEL_REV", None)
     directory = Path(tmp) / "baseline"
 
-    def run(mode, expected, **changes):
-        result = subprocess.run(["/bin/bash", "scripts/bench.sh", mode, "--seed", "42"],
+    def run(mode, expected, *options, **changes):
+        result = subprocess.run(["/bin/bash", "scripts/bench.sh", mode, "--seed", "42", *options],
                                 cwd=ROOT, env=dict(env, **changes), capture_output=True, text=True)
         assert result.returncode == expected, (result.stdout, result.stderr)
 
@@ -67,4 +67,16 @@ with tempfile.TemporaryDirectory(prefix="b300-preflight-") as tmp:
         else:
             assert row["command_exit_code"] == "7"
 
-print("PASS: shell syntax, tiny and full matrix, required rate, success, subprocess failure, partial result, and cost linkage")
+    run("baseline", 0, "--input-tokens", "32768", "--concurrency", "4")
+    selected = read_csv(directory / "summary.csv")[len(summary):]
+    assert [row["phase"] for row in selected] == ["tiny", "warmup", "baseline", "baseline"]
+    assert all(row["input_target"] == "32768" and row["concurrency"] == "4" for row in selected[1:])
+    run("context", 0, "--cap", "131072", "--context-size", "128k")
+    context_dir = Path(tmp) / "context"
+    context_summary, = context_dir.glob("context-summary-*.json")
+    context_result = json.loads(context_summary.read_text())
+    assert [case["case"] for case in context_result["skipped"]] == ["128K"]
+    assert context_result["largest_successful_input"] is None
+    assert not (context_dir / "cost.csv").exists()
+
+print("PASS: case selection, context headroom skip, shell syntax, tiny and full matrix, required rate, success, subprocess failure, partial result, and cost linkage")

@@ -4,21 +4,23 @@ Use the same pod and exported `.env` as the [baseline](../README.md#3-run-the-be
 
 ## SPEED-Bench
 
-Prepare eight qualifying prompts on the staging pod with `.venv` active. [Dataset terms](https://huggingface.co/datasets/nvidia/SPEED-Bench)
+Prepare a sample on the staging pod with `.venv` active. [Dataset terms](https://huggingface.co/datasets/nvidia/SPEED-Bench)
 
 ```bash
 python -m pip install pyarrow
 SPEED_REV=fa4e669bee2a4393c56aa8ed05a7c667897f9590
-SPEED_PARQUET=$(hf download nvidia/SPEED-Bench qualitative/test-00000-of-00001.parquet \
-  --repo-type dataset --revision "$SPEED_REV" --quiet)
-python scripts/prepare_speed.py "$SPEED_PARQUET" data/speed.jsonl
+SPEED_PARQUET=$(hf download nvidia/SPEED-Bench qualitative/test-00000-of-00001.parquet --repo-type dataset --revision "$SPEED_REV" --quiet)
+python scripts/prepare_speed.py "$SPEED_PARQUET" --list-categories
+python scripts/prepare_speed.py "$SPEED_PARQUET" data/speed-coding.jsonl --category coding --num-prompts 12
 ```
+
+A category is the type of prompt. This revision has enough usable prompts in `coding`, `writing`, `qa` (question answering), `rag`, and `multilingual`. Use `--list-categories` to see usable counts. Set `--num-prompts` to 4–16 (default 8). Omit `--category` to allow any category, and use a new JSONL filename for each sample.
 
 Run on the B300 with the baseline server still running:
 
 ```bash
 bash scripts/bench.sh speed \
-  --speed-file data/speed.jsonl \
+  --speed-file data/speed-coding.jsonl \
   --speed-revision fa4e669bee2a4393c56aa8ed05a7c667897f9590 \
   --speed-license nvidia-evaluation-dataset-license
 ```
