@@ -20,6 +20,14 @@ bash scripts/serve.sh 65536
 
 Wait for vLLM to finish loading. The launcher prints the startup log path and binds the API to localhost.
 
+`65536` is the baseline cap and the default when you omit the argument. For a larger window, stop vLLM with Ctrl-C and start it with automatic sizing:
+
+```bash
+bash scripts/serve.sh auto
+```
+
+Check the startup log for the effective cap before sending a long prompt.
+
 ## 3. Send a prompt
 
 In a second pod terminal:
