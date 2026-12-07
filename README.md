@@ -4,6 +4,20 @@ Deploy the pinned FP8 model and benchmark 8,192- and 32,768-token prompts at con
 
 [Just run the model](docs/serve.md) for setup and a sample completion.
 
+## Runpod template
+
+Use a custom Pod template with these settings.
+
+| Setting | Value |
+| --- | --- |
+| GPU | 1 × NVIDIA B300 |
+| Image | `vllm/vllm-openai:qwen4`, pinned as `vllm/vllm-openai@sha256:<digest>` |
+| Network volume | Mount the staged volume at `/workspace` |
+| Docker entrypoint | `["/bin/bash","-lc"]` |
+| Docker start command | `["exec sleep infinity"]` |
+
+See [how to resolve the image digest](docs/staging.md#configure-on-your-mac) and [pod settings](docs/baseline.md#pod-settings).
+
 ## 1. Prepare the model
 
 From a clean checkout on your Mac, with Bash and Python 3.9+:
