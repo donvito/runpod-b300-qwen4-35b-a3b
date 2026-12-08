@@ -85,6 +85,8 @@ bash scripts/smoke.sh && bash scripts/bench.sh baseline
 
 The runner checks four tiny requests, warms up each case, and saves per-attempt JSON, `summary.csv`, and `cost.csv` under `results/baseline/`.
 
+Export the [JSON and HTML report](docs/results.md#export-json-and-html) after the run.
+
 ## Script reference
 
 | Script | Use |
@@ -94,6 +96,7 @@ The runner checks four tiny requests, warms up each case, and saves per-attempt 
 | [`smoke.sh`](scripts/smoke.sh) | Check the API and send a short completion. |
 | [`bench.sh`](scripts/bench.sh) | Run the baseline, SPEED-Bench, or context probes. Use `--help` for options. |
 | [`prepare_speed.py`](scripts/prepare_speed.py) | Build a SPEED-Bench sample by category and prompt count. |
+| [`export_report.py`](scripts/export_report.py) | Export combined JSON and render an offline HTML report. |
 | [`config.sh`](scripts/config.sh) | Shared model, cache, and port settings. Loaded by the shell scripts. |
 | [`runner.py`](scripts/runner.py) | Runs benchmark attempts and writes JSON, metrics, and costs. Called by the shell scripts. |
 

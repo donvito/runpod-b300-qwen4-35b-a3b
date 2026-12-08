@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -79,4 +80,22 @@ with tempfile.TemporaryDirectory(prefix="b300-preflight-") as tmp:
     assert context_result["largest_successful_input"] is None
     assert not (context_dir / "cost.csv").exists()
 
-print("PASS: case selection, context headroom skip, shell syntax, tiny and full matrix, required rate, success, subprocess failure, partial result, and cost linkage")
+    subprocess.run([sys.executable, str(ROOT / "scripts/export_report.py"), tmp], check=True)
+    report_path = Path(tmp) / "results.json"
+    report = json.loads(report_path.read_text())
+    assert len(report["attempts"]) == 19
+    assert sum(run["phase"] == "baseline" for run in report["attempts"]) == 10
+    assert any(run["exit_code"] == 7 and run["gpu_est_usd"] for run in report["attempts"])
+    assert report["context_summaries"] == [context_result]
+    assert all("command" not in run and "detail" not in run for run in report["attempts"])
+    html = report_path.with_suffix(".html").read_text()
+    assert "<h2>Baseline</h2>" in html and "128K skipped" in html and "Failed (7)" in html
+
+    copied = Path(tmp) / "copied"
+    copied.mkdir()
+    copied_json = copied / report_path.name
+    copied_json.write_bytes(report_path.read_bytes())
+    subprocess.run([sys.executable, str(ROOT / "scripts/export_report.py"), str(copied_json)], check=True)
+    assert copied_json.with_suffix(".html").read_text() == html
+
+print("PASS: JSON and HTML export, case selection, context headroom skip, shell syntax, tiny and full matrix, required rate, success, subprocess failure, partial result, and cost linkage")

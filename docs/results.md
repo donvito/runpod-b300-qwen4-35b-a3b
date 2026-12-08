@@ -1,5 +1,21 @@
 # Results and costs
 
+## Export JSON and HTML
+
+Run this from the checkout after the benchmark:
+
+```bash
+python3 scripts/export_report.py "${RESULTS:-./results}"
+```
+
+Open `results.html` from the results directory in your browser. The report keeps baseline runs, SPEED-Bench, context tests, and warmups in separate sections. It includes metrics, failed or skipped attempts, and estimated GPU costs. To export a recording session, pass its directory instead, such as `results/walkthrough`.
+
+Copy `results.json` off the pod to regenerate the HTML locally:
+
+```bash
+python3 scripts/export_report.py /path/to/results.json
+```
+
 ## Report performance
 
 - Each mode has its own `summary.csv` and `cost.csv` under `results/`. Match rows to JSON and logs by `run_id`.
