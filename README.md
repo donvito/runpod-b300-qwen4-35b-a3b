@@ -93,6 +93,7 @@ Export the [JSON and HTML report](docs/results.md#export-json-and-html) after th
 | --- | --- |
 | [`preload.sh`](scripts/preload.sh) | Download and verify the pinned FP8 checkpoint. |
 | [`serve.sh`](scripts/serve.sh) | Start vLLM on one B300 with a 65,536-token cap or `auto`. |
+| [`expose.sh`](scripts/expose.sh) | Start the optional authenticated [HTTPS gateway](docs/serve.md#expose-inference-over-https). |
 | [`smoke.sh`](scripts/smoke.sh) | Check the API and send a short completion. |
 | [`bench.sh`](scripts/bench.sh) | Run the baseline, SPEED-Bench, or context probes. Use `--help` for options. |
 | [`prepare_speed.py`](scripts/prepare_speed.py) | Build a SPEED-Bench sample by category and prompt count. |

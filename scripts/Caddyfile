@@ -1,0 +1,21 @@
+{
+	admin off
+	persist_config off
+}
+
+http://:{$PUBLIC_API_PORT:8080} {
+	bind {$PUBLIC_API_BIND:0.0.0.0}
+	@authorized header Authorization "Bearer {$PUBLIC_API_KEY}"
+	@api path /v1/models /v1/chat/completions /v1/completions
+
+	route {
+		header Cache-Control "no-store"
+		route @authorized {
+			reverse_proxy @api 127.0.0.1:{$PORT:8000} {
+				header_up -Authorization
+			}
+			respond 404
+		}
+		respond 401
+	}
+}
