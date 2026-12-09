@@ -20,6 +20,8 @@ from uuid import uuid4
 MODEL = os.environ["MODEL"]
 BASE_URL = f"http://127.0.0.1:{os.environ['PORT']}"
 OUTPUT = 256
+SMOKE_OUTPUT = 16
+SMOKE_LONG_INPUT = 32768
 HEADROOM = 1024
 BASELINE_INPUTS = (8192, 32768)
 BASELINE_CONCURRENCIES = (1, 4)
@@ -75,7 +77,7 @@ def smoke(seed):
     if MODEL not in {model["id"] for model in models["data"]}:
         raise ValueError("Expected FP8 model is absent from /v1/models")
     result = get_json("/v1/completions", {
-        "model": MODEL, "prompt": "Reply with the word hello.", "max_tokens": 16,
+        "model": MODEL, "prompt": "Reply with the word hello.", "max_tokens": SMOKE_OUTPUT,
         "temperature": 0, "seed": seed,
     })
     if not result["choices"][0]["text"].strip():
@@ -86,7 +88,7 @@ def smoke(seed):
             "response": result, "models": models}
 
 
-def context(length, seed):
+def context(length, seed, output):
     # Send explicit token IDs to the raw completions endpoint to avoid
     # decode/re-encode drift and chat-template expansion at the ceiling.
     pool = get_json("/tokenize", {
@@ -100,7 +102,7 @@ def context(length, seed):
     start = time.monotonic()
     with request("/v1/completions", {
         "model": MODEL, "prompt": prompt, "add_special_tokens": False,
-        "max_tokens": OUTPUT, "temperature": 0, "ignore_eos": True, "seed": seed,
+        "max_tokens": output, "temperature": 0, "ignore_eos": True, "seed": seed,
         "stream": True, "stream_options": {"include_usage": True},
     }) as response:
         for line in response:
@@ -196,10 +198,10 @@ class Runner:
         result = {}
         try:
             signal.alarm(self.args.timeout)
-            if phase == "smoke":
+            if phase == "smoke" and length is None:
                 result = smoke(record["seed"])
-            elif phase == "context":
-                result = context(length, record["seed"])
+            elif action:
+                result = context(length, record["seed"], output)
             else:
                 with path.with_suffix(".log").open("w") as log:
                     rc = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT).returncode
@@ -216,11 +218,11 @@ class Runner:
                                                  (*METRICS, "output_throughput", "total_output_tokens")):
                 status = 1
                 record["error"] = "vLLM result is missing required metrics"
-            if phase == "context" and not status:
+            if action and length is not None and not status:
                 if result["input_lens"] != [length] or result["total_output_tokens"] != output:
                     status = 1
                     record["error"] = "Server token usage differed from the requested budget"
-                else:
+                elif phase == "context":
                     self.largest = max(self.largest or 0, length)
         except (Interrupted, OSError, ValueError, KeyError, TypeError) as exc:
             status = status or getattr(exc, "code", 1)
@@ -248,12 +250,18 @@ class Runner:
             append_csv(self.directory / "summary.csv", SUMMARY, record)
         if status:
             print(f"{run_id} failed (exit {status}). See {path}", file=sys.stderr)
+        elif phase == "smoke":
+            print(f"Smoke check passed: {record['input_min']} input tokens, "
+                  f"{record['total_output_tokens']} output tokens", flush=True)
         return status
 
     def run(self, speed):
         mode = self.args.mode
         if mode == "smoke":
-            return self.attempt("smoke", None, 1, 1, 16)
+            status = self.attempt("smoke", None, 1, 1, SMOKE_OUTPUT)
+            if status:
+                return status
+            return self.attempt("smoke", SMOKE_LONG_INPUT, 1, 1, SMOKE_OUTPUT)
         if mode == "tiny":
             return self.attempt("tiny", 64, 4, 4, 16)
         if mode == "baseline":

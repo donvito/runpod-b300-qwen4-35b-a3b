@@ -1,6 +1,6 @@
 # Optional benchmarks
 
-Use the same pod and exported `.env` as the [baseline](../README.md#3-run-the-benchmark).
+Use the same pod and exported `.env` as the [baseline](../README.md#4-run-the-benchmark-optional).
 
 ## SPEED-Bench
 

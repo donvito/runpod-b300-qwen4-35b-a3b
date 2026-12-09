@@ -2,12 +2,15 @@
 import csv
 from datetime import datetime
 from decimal import Decimal
+from io import BytesIO
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -98,4 +101,56 @@ with tempfile.TemporaryDirectory(prefix="b300-preflight-") as tmp:
     subprocess.run([sys.executable, str(ROOT / "scripts/export_report.py"), str(copied_json)], check=True)
     assert copied_json.with_suffix(".html").read_text() == html
 
-print("PASS: JSON and HTML export, case selection, context headroom skip, shell syntax, tiny and full matrix, required rate, success, subprocess failure, partial result, and cost linkage")
+with tempfile.TemporaryDirectory(prefix="b300-smoke-") as tmp:
+    model = "Qwen/Qwen4-35B-A3B-FP8"
+    with patch.dict(os.environ, MODEL=model, MODEL_REV="a" * 40, PORT="8000",
+                    GPU_RATE_USD_PER_HOUR="3.60", RESULTS=tmp), \
+            patch.object(sys, "argv", ["runner.py", "smoke", "--seed", "42"]):
+        main = runpy.run_path(str(ROOT / "scripts/runner.py"))["main"]
+        endpoints = []
+        reported_input = 32768
+        short_text = " hello"
+
+        def request(endpoint, body=None):
+            endpoints.append(endpoint)
+            if endpoint == "/health":
+                return BytesIO()
+            if endpoint == "/v1/models":
+                response = {"data": [{"id": model}]}
+            elif endpoint == "/tokenize":
+                response = {"tokens": [1, 2, 3]}
+            else:
+                assert endpoint == "/v1/completions"
+                if isinstance(body["prompt"], list):
+                    assert len(body["prompt"]) == 32768 and body["seed"] == 43
+                    assert body["stream"] and body["add_special_tokens"] is False
+                    output = {"choices": [{"text": "hello"}]}
+                    usage = {"usage": {"prompt_tokens": reported_input, "completion_tokens": 16}}
+                    return BytesIO(f"data: {json.dumps(output)}\n\ndata: {json.dumps(usage)}\n\n"
+                                   "data: [DONE]\n\n".encode())
+                response = {"choices": [{"text": short_text}],
+                            "usage": {"prompt_tokens": 7, "completion_tokens": 1}}
+            return BytesIO(json.dumps(response).encode())
+
+        with patch.dict(main.__globals__, request=request), patch("signal.signal"):
+            assert main() == 0
+            assert endpoints == ["/health", "/v1/models", "/v1/completions",
+                                 "/tokenize", "/v1/completions"]
+            reported_input = 32767
+            assert main() == 1
+            endpoints.clear()
+            short_text = ""
+            assert main() == 1
+            assert endpoints == ["/health", "/v1/models", "/v1/completions"]
+
+    directory = Path(tmp) / "baseline"
+    summary = read_csv(directory / "summary.csv")
+    cost = read_csv(directory / "cost.csv")
+    assert [row["exit_code"] for row in summary] == ["0", "0", "0", "1", "1"]
+    assert [row["input_target"] for row in summary] == ["", "32768", "", "32768", ""]
+    assert summary[1]["input_min"] == "32768" and summary[1]["total_output_tokens"] == "16"
+    assert [row["run_id"] for row in summary] == [row["run_id"] for row in cost]
+    failure = json.loads((directory / (summary[3]["run_id"] + ".json")).read_text())
+    assert failure["error"] == "Server token usage differed from the requested budget"
+
+print("PASS: smoke checks, JSON and HTML export, case selection, context headroom skip, shell syntax, tiny and full matrix, required rate, success, subprocess failure, partial result, and cost linkage")

@@ -11,7 +11,7 @@ python3 tests/preflight.py
 docker buildx imagetools inspect vllm/vllm-openai:qwen4
 ```
 
-Use [the staging guide](staging.md) to set `IMAGE_DIGEST` and the live B300 rate in `.env` and copy the checkout to the CPU pod. Run the guide's preload commands. Capture the model revision and verification success. Move the same volume to one B300 using the [pod settings](baseline.md#pod-settings).
+Use [the staging guide](staging.md) to set `IMAGE_DIGEST` and the live B300 rate in `.env` and run the preload commands. Capture the model revision and verification success. If using a separate staging pod, move the same volume to one B300 using the [pod settings](baseline.md#pod-settings).
 
 ## 2. Start the baseline server
 
@@ -42,6 +42,8 @@ bash scripts/smoke.sh
 ```
 
 ## 3. Record each baseline case
+
+Start the baseline after the short completion and the 32,768-token smoke check pass.
 
 Each command runs the four-request gate, warms up the selected case, then measures two passes of 32 requests with 256 output tokens each. Show the run IDs as they appear. If a case fails, use its printed JSON path to inspect the result.
 

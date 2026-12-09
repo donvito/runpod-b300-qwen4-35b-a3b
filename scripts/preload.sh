@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(dirname "$0")/config.sh"
+if ! findmnt --mountpoint /workspace >/dev/null; then
+  echo 'Attach the Runpod network volume at /workspace before preloading.' >&2
+  exit 2
+fi
 mkdir -p "$RESULTS"
 log=$(mktemp "$RESULTS/preload.XXXXXX")
 {

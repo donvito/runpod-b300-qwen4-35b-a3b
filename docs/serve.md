@@ -4,6 +4,8 @@ Serve Qwen4-35B-A3B FP8 on one Runpod B300. You can test the API with a single c
 
 ## 1. Prepare the cache and pod
 
+If you haven’t created the pods and volume yet, start with [Set up Runpod](runpod-setup.md).
+
 If you don’t have `.env` yet, run `cp .env.example .env` from the checkout. Follow [Stage the FP8 model](staging.md) to set the image digest and verify the model cache. Attach the `/workspace` volume to one B300 using the digest-qualified image and [pod settings](baseline.md#pod-settings). Use the same pod for both terminals below.
 
 ## 2. Start vLLM
@@ -44,6 +46,8 @@ curl -fsS "http://127.0.0.1:$PORT/v1/chat/completions" \
 ```
 
 Press Ctrl-C in the server terminal when finished. Stop or release the pod in Runpod Console to end GPU billing.
+
+For a coding agent that uses tools, restart with `bash scripts/serve.sh 65536 --agent`. [Pi and DeepSeek Harness setup](../README.md#6-connect-a-coding-agent-optional)
 
 ## Expose inference over HTTPS
 

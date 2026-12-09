@@ -6,7 +6,7 @@
 - Override `dockerEntrypoint` with `["/bin/bash","-lc"]` and `dockerStartCmd` with `["exec sleep infinity"]`.
 - Open a private pod terminal. Keep port 8000 private and run the client in the same pod.
 
-[Run the baseline](../README.md#3-run-the-benchmark). The server logs its launch command, model revision, and vLLM version. Save that log and record the ready time.
+[Run the baseline](../README.md#4-run-the-benchmark-optional). The server logs its launch command, model revision, and vLLM version. Save that log and record the ready time.
 
 ## Benchmark settings
 

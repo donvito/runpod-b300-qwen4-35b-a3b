@@ -1,50 +1,302 @@
 # Qwen4-35B-A3B FP8 on one Runpod B300
 
-Deploy the pinned FP8 model and benchmark 8,192- and 32,768-token prompts at concurrency 1 and 4. Each case runs 32 requests per pass, two passes, and 256 output tokens per request.
+**Serve Qwen4-35B-A3B on a single B300 and measure how prompt length and concurrency affect throughput, latency, and GPU cost.**
 
-[Just run the model](docs/serve.md) for setup and a sample completion.
+The Runpod setup combines a pinned FP8 checkpoint, vLLM with NVFP4 KV cache and MTP-3, an OpenAI-compatible API, and a repeatable benchmark with JSON and HTML reports. [Qwen FP8 model](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8) · [vLLM B300 recipe](https://recipes.vllm.ai/Qwen/Qwen4-35B-A3B?hardware=b300)
 
-## Runpod template
+Using your own agent? Ask it to read [AGENTS.md](AGENTS.md) for the Runpod setup and verification steps.
 
-Use a custom Pod template with these settings.
+### Verification and benchmark status
+
+The Mac preflight passed with [synthetic test data](tests/fixture.vllm.json). Live B300 measurements and actual costs are pending.
+
+| Baseline input | Concurrency 1 | Concurrency 4 |
+| ---: | :---: | :---: |
+| 8,192 tokens | Pending | Pending |
+| 32,768 tokens | Pending | Pending |
+
+Each case runs two passes of 32 requests with 256 output tokens per request. The report captures throughput, latency, failures, and estimated GPU cost. [Results and costs](docs/results.md)
+
+---
+
+## Quick start
+
+Follow steps 1–3 for inference inside the pod. After the first completion, choose whether to benchmark, connect from your Mac, or use a coding agent.
+
+### Prerequisites
+
+- **Runpod:** A Secure Cloud data center with one B300 available and enough room for a 250 GB Standard network volume.
+- **Preflight:** Git to clone the repo, plus Bash and Python 3.9+ to run the checks on your Mac or an existing B300 pod.
+- **Image digest lookup:** Docker CLI with the Buildx plugin and access to Docker Hub.
+- **Model:** `Qwen/Qwen4-35B-A3B-FP8` at the `MODEL_REV` pinned in [`.env.example`](.env.example).
+
+### Script order
+
+| Step | Where | Commands |
+| --- | --- | --- |
+| 1. Clone and prepare | Mac or another machine with Buildx | Resolve the image digest before deploying. Run `python3 tests/preflight.py` here or in step 2. |
+| 2. Stage and start | B300 server terminal | `bash scripts/preload.sh`, then `bash scripts/serve.sh 65536` |
+| 3. Test inference | B300 client terminal | Run the [sample curl request](#3-test-inference). |
+| 4. Benchmark (optional) | B300 client terminal | `smoke.sh` → `bench.sh baseline` → `export_report.py` |
+| 5. Connect over HTTPS (optional) | B300 gateway terminal, then Mac | `bash scripts/expose.sh`, then the external curl request |
+| 6. Run an agent (optional) | B300 server terminal, then Mac | `bash scripts/serve.sh 65536 --agent`, then Pi or DeepSeek Harness Desktop |
+
+### 1. Clone the repo and prepare Runpod
+
+On your Mac, clone the repo or open your existing checkout.
+
+```bash
+git clone https://github.com/donvito/runpod-b300-qwen4-35b-a3b.git
+cd runpod-b300-qwen4-35b-a3b
+```
+
+Run the preflight from the checkout with Bash and Python 3.9+. You can defer this check until [step 2](#2-start-vllm), once the B300 pod is running.
+
+```bash
+python3 tests/preflight.py
+```
+
+**Before creating the B300 pod**, run the image lookup on your Mac or another machine with Docker CLI, Buildx, and access to Docker Hub. Runpod needs the digest in the template before it can start the pod.
+
+```bash
+docker buildx version && docker buildx imagetools inspect vllm/vllm-openai:qwen4
+```
+
+Under **Manifests**, find the entry for `Platform: linux/amd64`. In this sample output, that’s the last entry. Use the value shown by your own lookup.
+
+```text
+Digest:    sha256:63a160daa7b2c7eac713d2097c6d84d52d4ccf9a935788acdd610a563d39d286
+
+Manifests:
+  Name:      docker.io/vllm/vllm-openai:qwen4@sha256:d835af2c76ac370346ada7d8e8e61152fbf0a401b03f7732be3039fb49951d67
+  Platform:  linux/arm64
+
+  Name:      docker.io/vllm/vllm-openai:qwen4@sha256:5db74326d369be645e368454e81e0fd46e5bc0b383996254838bd776ebcd88ae
+  Platform:  linux/amd64
+```
+
+Copy the full `sha256:...` text after `@` on that entry’s `Name:` line. For a single amd64 image without a **Manifests** list, copy the top-level `Digest:` value.
+
+| Where | Value |
+| --- | --- |
+| Runpod → **Container Image** | `vllm/vllm-openai@sha256:<digest>` |
+| Repo `.env` | `IMAGE_DIGEST=sha256:<digest>` |
+
+Replace `<digest>` with the same hex string in both places. [Digest details](docs/staging.md#read-and-apply-the-image-digest)
+
+In Runpod Console, go to **Storage → New Network Volume** and create a **250 GB Standard** volume in a Secure Cloud data center with B300 availability.
+
+**Optional:** [Stage the weights on a separate CPU pod](docs/staging.md) before starting B300 billing. Keep the same volume and carry it forward to step 2. [Runpod setup details](docs/runpod-setup.md)
+
+### 2. Start vLLM
+
+#### Runpod template
 
 | Setting | Value |
 | --- | --- |
 | GPU | 1 × NVIDIA B300 |
-| Image | `vllm/vllm-openai:qwen4`, pinned as `vllm/vllm-openai@sha256:<digest>` |
-| Network volume | Mount the staged volume at `/workspace` |
-| Docker entrypoint | `["/bin/bash","-lc"]` |
-| Docker start command | `["exec sleep infinity"]` |
+| Image | `vllm/vllm-openai@sha256:<digest>` using the digest from step 1 |
+| Container disk | 30 GB to start for temporary files and caches |
+| Network volume | Select the volume from step 1. Mount it at `/workspace`. |
+| Container Start Command | `{"entrypoint":["/bin/bash","-lc"],"cmd":["exec sleep infinity"]}` |
 
-See [how to resolve the image digest](docs/staging.md#configure-on-your-mac) and [pod settings](docs/baseline.md#pod-settings).
+In Runpod Console, create a custom NVIDIA GPU template, then go to **Pods → Deploy** and select that template, the network volume, and one B300. Confirm the rate and deploy. Open **Connect → Web Terminal**. [Full template settings](docs/runpod-setup.md#3-create-the-b300-pod)
 
-## 1. Prepare the model
-
-From a clean checkout on your Mac, with Bash and Python 3.9+:
+If you need to clone the repo, install Git in the Pod’s Web Terminal. The vLLM image may not include it.
 
 ```bash
-python3 tests/preflight.py
-cp .env.example .env
+command -v git >/dev/null || { apt-get update && apt-get install -y git; }
 ```
 
-Follow [Stage the model](docs/staging.md) to fill in `.env`, copy the checkout to `/workspace`, and verify the model cache.
+<details>
+<summary>Only if the checkout directory exists and is missing .env.example</summary>
 
-## 2. Start vLLM
-
-Attach the staged volume to one B300 and use the digest-qualified NVIDIA image. See [Pod settings](docs/baseline.md#pod-settings) for the entrypoint and private terminal setup.
-
-In the first pod terminal:
+Move the partial directory aside before cloning. This preserves its files and the model cache in `/workspace/hf`.
 
 ```bash
-cd /workspace/runpod-b300-qwen4-35b-a3b
-findmnt --mountpoint /workspace
+findmnt --mountpoint /workspace &&
+  cd /workspace &&
+  mv runpod-b300-qwen4-35b-a3b "runpod-b300-qwen4-35b-a3b-staged-$(date -u +%Y%m%dT%H%M%SZ)"
+```
+
+</details>
+
+Open or clone the checkout on the mounted volume.
+
+```bash
+repo_dir=/workspace/runpod-b300-qwen4-35b-a3b
+findmnt --mountpoint /workspace &&
+  { [ -f "$repo_dir/.env.example" ] || git clone https://github.com/donvito/runpod-b300-qwen4-35b-a3b.git "$repo_dir"; } &&
+  cd "$repo_dir" &&
+  { [ -f .env ] || cp .env.example .env; }
+```
+
+If you deferred preflight to the B300 pod, run `python3 tests/preflight.py` here before downloading the weights.
+
+Set `IMAGE_DIGEST` in `.env` to the digest you deployed, including `sha256:`. If you’ll benchmark, check `GPU_RATE_USD_PER_HOUR` in `.env` against the GPU rate shown in Runpod. A fresh copy from `.env.example` already has `9.29` USD/hour. Update it if your rate differs.
+
+If you skipped CPU staging, download and verify the weights in this terminal:
+
+```bash
+(
+  set -e
+  python3 -m venv .venv
+  . .venv/bin/activate
+  python3 -m pip install -U huggingface_hub
+  set -a
+  . ./.env
+  set +a
+  bash scripts/preload.sh
+)
+```
+
+Once preload verification passes, start vLLM and leave this terminal running:
+
+```bash
 set -a
 . ./.env
 set +a
 bash scripts/serve.sh 65536
 ```
 
-The launcher follows the [vLLM B300 serving recipe](https://recipes.vllm.ai/Qwen/Qwen4-35B-A3B?hardware=b300). The Runpod setup starts inside the pod, reuses the pinned cache, and uses a 65,536-token baseline cap.
+The baseline cap is 65,536 tokens. The [serve guide](docs/serve.md) explains when to use `auto`.
+
+### 3. Test inference
+
+In a second pod terminal, load the configuration and send one chat completion:
+
+```bash
+cd /workspace/runpod-b300-qwen4-35b-a3b
+set -a
+. ./.env
+set +a
+curl -fsS "http://127.0.0.1:$PORT/health" &&
+curl -fsS "http://127.0.0.1:$PORT/v1/chat/completions" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"Qwen/Qwen4-35B-A3B-FP8","messages":[{"role":"user","content":"Write a one-line greeting."}],"max_tokens":128}'
+```
+
+Look for a reply in `choices[0].message.content`. For pod-local inference, skip to [When you finish](#when-you-finish).
+
+### 4. Run the benchmark (optional)
+
+In the same client terminal, run the smoke checks before starting the benchmark:
+
+```bash
+export STARTUP_LOG="$(ls -t "$RESULTS"/startup-65536.* | head -n 1)"
+bash scripts/smoke.sh && bash scripts/bench.sh baseline
+```
+
+The smoke script checks the API, a short completion, and a 32,768-token prompt. The runner then checks four tiny requests, warms up each case, and saves per-attempt JSON, `summary.csv`, and `cost.csv` under `results/baseline/`.
+
+```bash
+python3 scripts/export_report.py "$RESULTS"
+```
+
+Open `results.html` in a browser or copy `results.json` to regenerate the report elsewhere. [Export guide](docs/results.md#export-json-and-html)
+
+### 5. Connect an OpenAI-compatible client (optional)
+
+| Client location | Base URL | Authentication |
+| --- | --- | --- |
+| Inside the pod | `http://127.0.0.1:8000/v1` | Pod-local access |
+| Mac or other external client | `https://<pod-id>-8080.proxy.runpod.net/v1` | Bearer key via the [optional HTTPS gateway](docs/serve.md#expose-inference-over-https) |
+
+In Runpod, expose HTTP port `8080` for the gateway and keep vLLM’s port private. Generate a key with `openssl rand -hex 32` and follow the [gateway setup](docs/serve.md#expose-inference-over-https) to install Caddy and run `bash scripts/expose.sh` in a separate pod terminal.
+
+Use model ID `Qwen/Qwen4-35B-A3B-FP8`. Run this on your Mac with the same gateway key:
+
+```bash
+POD_ID='your-pod-id'
+export RUNPOD_BASE_URL="https://${POD_ID}-8080.proxy.runpod.net/v1"
+printf 'Paste the gateway key: '
+read -rs PUBLIC_API_KEY
+printf '\n'
+export PUBLIC_API_KEY
+
+curl -fsS "$RUNPOD_BASE_URL/chat/completions" \
+  -H "Authorization: Bearer $PUBLIC_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"Qwen/Qwen4-35B-A3B-FP8","messages":[{"role":"user","content":"Explain KV cache in one sentence."}],"max_tokens":128}'
+```
+
+### 6. Connect a coding agent (optional)
+
+Complete step 5 and leave the gateway running. For tool use, stop vLLM with Ctrl-C and restart it in the B300 server terminal.
+
+```bash
+bash scripts/serve.sh 65536 --agent
+```
+
+#### Terminal: Pi
+
+On your Mac, [install Pi](https://docs.pi.dev/latest/quickstart#1-install-pi). Add the `runpod` provider below to `~/.pi/agent/models.json` and replace `your-pod-id` with the pod ID from step 5. Keep `PUBLIC_API_KEY` exported in the shell that starts Pi. [Pi model configuration](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/models.md#configure-a-compatible-endpoint)
+
+```json
+{
+  "providers": {
+    "runpod": {
+      "baseUrl": "https://your-pod-id-8080.proxy.runpod.net/v1",
+      "api": "openai-completions",
+      "apiKey": "$PUBLIC_API_KEY",
+      "models": [
+        {
+          "id": "Qwen/Qwen4-35B-A3B-FP8",
+          "name": "Qwen4-35B-A3B FP8",
+          "contextWindow": 65536,
+          "maxTokens": 4096
+        }
+      ]
+    }
+  }
+}
+```
+
+From a project directory on your Mac, let Pi use only its read tool for the demo:
+
+```bash
+pi --provider runpod --model Qwen/Qwen4-35B-A3B-FP8 \
+  --print --no-session --tools read --no-extensions --no-mcp \
+  "Read README.md and summarize how this project starts."
+```
+
+Pi reads files on your Mac and sends model requests to the B300.
+
+#### Desktop: DeepSeek Harness
+
+Use [DeepSeek Harness Desktop](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/desktop/README.md) for a graphical client. In **Settings → Models → Add model provider**, select **Custom model API** and enter these values. [DeepSeek Harness provider guide](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/guide/providers.md#add-a-custom-model-api)
+
+| Field | Value |
+| --- | --- |
+| Provider ID | `runpod` |
+| Base URL | `https://<pod-id>-8080.proxy.runpod.net/v1` |
+| API protocol | OpenAI Chat Completions |
+| API key | Your gateway bearer key from step 5 |
+| Model ID | `Qwen/Qwen4-35B-A3B-FP8` |
+| Context window / Max output tokens | `65536` / `4096` |
+
+Save the provider, select the model, and try the same README summary prompt.
+
+Restart vLLM without `--agent` before recording baseline benchmarks.
+
+### When you finish
+
+Back up any reports you want to keep. Stop or terminate the pod in Runpod Console to end GPU billing. The network volume stays available and is billed separately. [Back up results](docs/results.md#back-up-before-teardown)
+
+---
+
+## Architecture
+
+```text
+Inside the Runpod B300 pod
+  Benchmark client ───────────────► vLLM on 127.0.0.1:8000
+                                       ▲            │
+                                       │            ▼
+Mac ── Runpod HTTPS ── Caddy :8080 ─────┘      One NVIDIA B300
+                       optional              Pinned cache in /workspace/hf
+```
+
+vLLM uses the Rust frontend, prefix caching, NVFP4 KV cache, an FP8 indexer, and MTP with three draft tokens and index sharing. The benchmark runs over pod loopback. External clients use the gateway when it is enabled.
 
 <details>
 <summary>vLLM Docker command for reference</summary>
@@ -70,42 +322,28 @@ docker run --gpus all \
 
 </details>
 
-## 3. Run the benchmark
+## Repository layout
 
-Once the server is ready, open a second terminal in the same pod:
+- [`AGENTS.md`](AGENTS.md) describes the deployment and verification workflow for coding agents.
+- [`docs/`](docs) contains the [recording walkthrough](docs/walkthrough.md), [baseline settings](docs/baseline.md), [optional benchmarks](docs/optional-benchmarks.md), and [reporting guide](docs/results.md).
+- [`tests/`](tests) contains the Mac preflight and synthetic fixtures.
 
-```bash
-cd /workspace/runpod-b300-qwen4-35b-a3b
-set -a
-. ./.env
-set +a
-export STARTUP_LOG="$(ls -t "$RESULTS"/startup-65536.* | head -n 1)"
-bash scripts/smoke.sh && bash scripts/bench.sh baseline
-```
-
-The runner checks four tiny requests, warms up each case, and saves per-attempt JSON, `summary.csv`, and `cost.csv` under `results/baseline/`.
-
-Export the [JSON and HTML report](docs/results.md#export-json-and-html) after the run.
-
-## Script reference
+### Script reference
 
 | Script | Use |
 | --- | --- |
 | [`preload.sh`](scripts/preload.sh) | Download and verify the pinned FP8 checkpoint. |
-| [`serve.sh`](scripts/serve.sh) | Start vLLM on one B300 with a 65,536-token cap or `auto`. |
+| [`serve.sh`](scripts/serve.sh) | Start vLLM on one B300 with a 65,536-token cap or `auto`. Add `--agent` for tool calling. |
 | [`expose.sh`](scripts/expose.sh) | Start the optional authenticated [HTTPS gateway](docs/serve.md#expose-inference-over-https). |
-| [`smoke.sh`](scripts/smoke.sh) | Check the API and send a short completion. |
+| [`smoke.sh`](scripts/smoke.sh) | Check the API with a short completion and a 32,768-token prompt. |
 | [`bench.sh`](scripts/bench.sh) | Run the baseline, SPEED-Bench, or context probes. Use `--help` for options. |
 | [`prepare_speed.py`](scripts/prepare_speed.py) | Build a SPEED-Bench sample by category and prompt count. |
 | [`export_report.py`](scripts/export_report.py) | Export combined JSON and render an offline HTML report. |
 | [`config.sh`](scripts/config.sh) | Shared model, cache, and port settings. Loaded by the shell scripts. |
 | [`runner.py`](scripts/runner.py) | Runs benchmark attempts and writes JSON, metrics, and costs. Called by the shell scripts. |
 
-## Guides
+## References
 
-- [Recording walkthrough with one command per case](docs/walkthrough.md)
-- [Baseline settings and reruns](docs/baseline.md)
-- [Optional SPEED-Bench and context tests](docs/optional-benchmarks.md)
-- [Results, billing, and backup](docs/results.md)
-
-The Mac preflight passed with [synthetic test data](tests/fixture.vllm.json). B300 measurements and actual costs are pending.
+- [Qwen4-35B-A3B FP8 model card](https://huggingface.co/Qwen/Qwen4-35B-A3B-FP8)
+- [vLLM B300 serving recipe](https://recipes.vllm.ai/Qwen/Qwen4-35B-A3B?hardware=b300)
+- [Runpod pod deployment](https://docs.runpod.io/pods/manage-pods#deploy-a-pod)
