@@ -35,11 +35,11 @@ Follow steps 1–3 for inference inside the pod. After the first completion, cho
 | Step | Where | Commands |
 | --- | --- | --- |
 | 1. Clone and prepare | Mac or another machine with Buildx | Resolve the image digest before deploying. Run `python3 tests/preflight.py` here or in step 2. |
-| 2. Stage and start | B300 server terminal | `bash scripts/preload.sh`, then `bash scripts/serve.sh 65536` |
+| 2. Stage and start | B300 server terminal | `bash scripts/preload.sh`, then [start vLLM with `nohup`](#2-start-vllm) |
 | 3. Test inference | B300 client terminal | Run the [sample curl request](#3-test-inference). |
-| 4. Benchmark (optional) | B300 client terminal | `smoke.sh` → `bench.sh baseline` → `export_report.py` |
+| 4. Benchmark (optional) | B300 client terminal | `bash scripts/run_benchmarks.sh baseline` |
 | 5. Connect over HTTPS (optional) | B300 gateway terminal, then Mac | `bash scripts/expose.sh`, then the external curl request |
-| 6. Run an agent (optional) | B300 server terminal, then Mac | `bash scripts/serve.sh 65536 --agent`, then Pi or DeepSeek Harness Desktop |
+| 6. Run an agent (optional) | B300 server terminal, then Mac | [Restart with `--agent`](#6-connect-a-coding-agent-optional), then Pi or DeepSeek Harness Desktop |
 
 ### 1. Clone the repo and prepare Runpod
 
@@ -150,16 +150,46 @@ If you skipped CPU staging, download and verify the weights in this terminal:
 )
 ```
 
-Once preload verification passes, start vLLM and leave this terminal running:
+**Default launch with `nohup`**
+
+Choose the context cap before starting vLLM. The cap includes prompt, template, and output tokens.
+
+| Goal | `serve.sh` argument |
+| --- | --- |
+| Standard inference, baseline, or SPEED-Bench | `65536` |
+| Longer inference or the 128K, 256K, and near-1M probes | `auto` |
+
+Once preload verification passes, run this block. For longer contexts, replace `65536` with `auto` in the launch line. vLLM stays running if the terminal disconnects. The startup timeout is 30 minutes.
+
+```bash
+cd /workspace/runpod-b300-qwen4-35b-a3b
+set -a
+. ./.env
+set +a
+
+mkdir -p "$RESULTS"
+log=$(mktemp "$RESULTS/serve-console.XXXXXX")
+VLLM_ENGINE_READY_TIMEOUT_S=1800 nohup bash scripts/serve.sh 65536 \
+  >"$log" 2>&1 </dev/null &
+
+tail -F "$log"
+```
+
+`tail -F` shows startup logs live. Wait for `OpenAI server is ready to accept requests`. Ctrl-C exits the log view while vLLM keeps running. With `auto`, check the effective cap in the startup log or `/v1/models`. To change the cap later, restart vLLM while keeping the Pod running. [Restart instructions](docs/serve.md#restart-or-change-the-context-cap)
+
+<details>
+<summary>Optional foreground launch</summary>
+
+Use this in place of `nohup` if you want Ctrl-C to stop the server. Use `65536` or `auto` as above.
 
 ```bash
 set -a
 . ./.env
 set +a
-bash scripts/serve.sh 65536
+VLLM_ENGINE_READY_TIMEOUT_S=1800 bash scripts/serve.sh 65536
 ```
 
-The baseline cap is 65,536 tokens. The [serve guide](docs/serve.md) explains when to use `auto`.
+</details>
 
 ### 3. Test inference
 
@@ -180,20 +210,20 @@ Look for a reply in `choices[0].message.content`. For pod-local inference, skip 
 
 ### 4. Run the benchmark (optional)
 
-In the same client terminal, run the smoke checks before starting the benchmark:
+With vLLM running at `65536`, run the full baseline and export the report with one command.
 
 ```bash
-export STARTUP_LOG="$(ls -t "$RESULTS"/startup-65536.* | head -n 1)"
-bash scripts/smoke.sh && bash scripts/bench.sh baseline
+bash scripts/run_benchmarks.sh baseline
 ```
 
-The smoke script checks the API, a short completion, and a 32,768-token prompt. The runner then checks four tiny requests, warms up each case, and saves per-attempt JSON, `summary.csv`, and `cost.csv` under `results/baseline/`.
+The script reads `.env`, runs smoke checks and warmups, and writes `results.html` and `results.json` alongside the raw results. Repeat runs in the same `$RESULTS` directory appear in the same report. Set `RESULTS` before launching the script for a separate report. [Export guide](docs/results.md#export-json-and-html)
 
-```bash
-python3 scripts/export_report.py "$RESULTS"
-```
+| Optional set | Command | Server cap |
+| --- | --- | --- |
+| SPEED-Bench with a prepared sample | `bash scripts/run_benchmarks.sh speed` | Keep `65536` |
+| Long-context probes | `bash scripts/run_benchmarks.sh context` | Start with `auto` |
 
-Open `results.html` in a browser or copy `results.json` to regenerate the report elsewhere. [Export guide](docs/results.md#export-json-and-html)
+If you’re running both, finish SPEED-Bench before switching to `auto`. If you only want long-context inference or tests, you can start with `auto` immediately. [Optional benchmark setup](docs/optional-benchmarks.md)
 
 ### 5. Connect an OpenAI-compatible client (optional)
 
@@ -222,11 +252,7 @@ curl -fsS "$RUNPOD_BASE_URL/chat/completions" \
 
 ### 6. Connect a coding agent (optional)
 
-Complete step 5 and leave the gateway running. For tool use, stop vLLM with Ctrl-C and restart it in the B300 server terminal.
-
-```bash
-bash scripts/serve.sh 65536 --agent
-```
+Complete step 5 and leave the gateway running. For tool use, add `--agent` after `65536` or `auto` in the [startup block](#2-start-vllm). If vLLM is already running, stop it before relaunching. [How to stop the background server](docs/serve.md#restart-or-change-the-context-cap)
 
 #### Terminal: Pi
 
@@ -337,6 +363,7 @@ docker run --gpus all \
 | [`expose.sh`](scripts/expose.sh) | Start the optional authenticated [HTTPS gateway](docs/serve.md#expose-inference-over-https). |
 | [`smoke.sh`](scripts/smoke.sh) | Check the API with a short completion and a 32,768-token prompt. |
 | [`bench.sh`](scripts/bench.sh) | Run the baseline, SPEED-Bench, or context probes. Use `--help` for options. |
+| [`run_benchmarks.sh`](scripts/run_benchmarks.sh) | Run one complete benchmark set and export JSON and HTML. |
 | [`prepare_speed.py`](scripts/prepare_speed.py) | Build a SPEED-Bench sample by category and prompt count. |
 | [`export_report.py`](scripts/export_report.py) | Export combined JSON and render an offline HTML report. |
 | [`config.sh`](scripts/config.sh) | Shared model, cache, and port settings. Loaded by the shell scripts. |

@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: bash scripts/run_benchmarks.sh [baseline|speed|context] [bench options]
+
+  baseline  Run smoke checks and the full baseline matrix (default).
+  speed     Run the prepared SPEED-Bench sample at concurrency 1 and 4.
+            Default sample: data/speed-coding.jsonl. Override with --speed-file.
+  context   Run 128K, 256K, and near-1M probes on a server started with auto.
+            Reads max_model_len from /v1/models. Use --cap if it is absent.
+
+Exports results.json and results.html after each set, including recorded failures.
+Uses the running server. Set RESULTS for a separate report or STARTUP_LOG to
+identify a specific launch. See scripts/bench.sh --help for benchmark options.
+EOF
+}
+
+mode=${1:-baseline}
+case "$mode" in
+  -h|--help) usage; exit 0 ;;
+  baseline|speed|context) ;;
+  *) usage >&2; exit 2 ;;
+esac
+if [[ $# -gt 0 ]]; then
+  shift
+fi
+
+scripts_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+for option in "$@"; do
+  case "$option" in
+    -h|--help) exec bash "$scripts_dir/bench.sh" "$mode" --help ;;
+  esac
+done
+
+results_override=${RESULTS:-}
+if [[ -f "$scripts_dir/../.env" ]]; then
+  set -a
+  source "$scripts_dir/../.env"
+  set +a
+fi
+source "$scripts_dir/config.sh"
+server_results=$RESULTS
+export RESULTS=${results_override:-$RESULTS}
+
+profile=65536
+defaults=()
+case "$mode" in
+  speed)
+    defaults=(--speed-file "$scripts_dir/../data/speed-coding.jsonl"
+      --speed-revision fa4e669bee2a4393c56aa8ed05a7c667897f9590
+      --speed-license nvidia-evaluation-dataset-license)
+    ;;
+  context)
+    profile=auto
+    has_cap=false
+    for option in "$@"; do
+      case "$option" in
+        --cap|--cap=*) has_cap=true ;;
+      esac
+    done
+    if [[ $has_cap == false ]]; then
+      if ! cap=$(curl -fsS --max-time 5 "http://127.0.0.1:$PORT/v1/models" |
+        python3 -c '
+import json
+import sys
+
+for entry in json.load(sys.stdin)["data"]:
+    if entry["id"] == sys.argv[1]:
+        print(entry.get("max_model_len", ""))
+        break
+' "$MODEL"); then
+        echo 'Could not read the running server cap. Check /health or pass --cap.' >&2
+        exit 2
+      fi
+      if [[ ! $cap =~ ^[0-9]+$ ]]; then
+        echo 'The server did not report max_model_len. Pass --cap from the startup log.' >&2
+        exit 2
+      fi
+      defaults=(--cap "$cap")
+    fi
+    ;;
+esac
+
+if [[ -z ${STARTUP_LOG:-} ]]; then
+  for log in "$server_results"/startup-"$profile".* "$RESULTS"/startup-"$profile".*; do
+    if [[ -f $log && ( -z ${STARTUP_LOG:-} || $log -nt $STARTUP_LOG ) ]]; then
+      export STARTUP_LOG="$log"
+    fi
+  done
+fi
+
+status=0
+if [[ $mode == baseline ]]; then
+  bash "$scripts_dir/smoke.sh" || status=$?
+fi
+if [[ $status == 0 ]]; then
+  bash "$scripts_dir/bench.sh" "$mode" ${defaults[@]+"${defaults[@]}"} "$@" || status=$?
+fi
+
+if [[ -d $RESULTS ]]; then
+  export_status=0
+  python3 "$scripts_dir/export_report.py" "$RESULTS" || export_status=$?
+  if [[ $status == 0 ]]; then
+    status=$export_status
+  fi
+fi
+exit "$status"

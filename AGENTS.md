@@ -37,18 +37,18 @@ findmnt --mountpoint /workspace
 set -a
 . ./.env
 set +a
-bash scripts/serve.sh 65536
 ```
+
+Use the [README launch block](README.md#2-start-vllm) to run vLLM with `nohup` and a 30-minute readiness timeout.
 
 Wait for the server to be ready. In a second pod terminal, load the same `.env` and check `/health`, `/v1/models`, and a sample completion. Use the [serve guide](docs/serve.md#3-send-a-prompt) for the exact request. Report success only after a completion returns from the expected model.
 
 ## Benchmark on request
 
-Use the baseline server without `--agent`. In the client terminal, set `STARTUP_LOG` to the log printed by the launcher. Run the short and 32,768-token smoke checks before the baseline:
+Use the baseline server without `--agent`. The convenience script runs the smoke checks, benchmarks, and report export. Set `STARTUP_LOG` to the log printed by the launcher if it differs from the latest matching startup log in the results directory.
 
 ```bash
-bash scripts/smoke.sh && bash scripts/bench.sh baseline
-python3 scripts/export_report.py "$RESULTS"
+bash scripts/run_benchmarks.sh baseline
 ```
 
 Keep benchmark flags, model revision, and image digest consistent across comparisons. For one-case commands, SPEED-Bench, or an `auto` context run, use the [walkthrough](docs/walkthrough.md) and [optional benchmark guide](docs/optional-benchmarks.md). Record live results separately from Mac fixtures. Back up the [results and costs](docs/results.md) before releasing resources.
@@ -57,7 +57,7 @@ Keep benchmark flags, model revision, and image digest consistent across compari
 
 Keep vLLM on `127.0.0.1`. When external inference is requested, expose only gateway port `8080` through Runpod HTTPS and use `scripts/expose.sh` with a private bearer key. Verify a request without the key returns `401` and an authenticated completion succeeds. [External inference setup](docs/serve.md#expose-inference-over-https)
 
-For a coding-agent demo, keep the gateway running and restart vLLM with `bash scripts/serve.sh 65536 --agent` to enable Qwen4 tool calling. Use [Pi or DeepSeek Harness Desktop](README.md#6-connect-a-coding-agent-optional) with the same HTTPS base URL, model ID, and private key. Restart vLLM without `--agent` before benchmarking.
+For a coding-agent demo, keep the gateway running, stop the current vLLM server, and repeat the launch block with `--agent` after `65536` to enable Qwen4 tool calling. Use [Pi or DeepSeek Harness Desktop](README.md#6-connect-a-coding-agent-optional) with the same HTTPS base URL, model ID, and private key. Restart vLLM without `--agent` before benchmarking.
 
 ## Make changes safely
 

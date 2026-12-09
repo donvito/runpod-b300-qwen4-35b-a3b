@@ -4,6 +4,8 @@
 *.pem
 *.key
 *.log
+.DS_Store
+logs/
 *.safetensors
 __pycache__/
 .venv/

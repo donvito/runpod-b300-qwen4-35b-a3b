@@ -1,6 +1,6 @@
 # Recording walkthrough
 
-Run each block in order. The four baseline blocks and three context blocks can also be recorded individually.
+Run each block in order when recording individual cases. For one command per full set, use [`scripts/run_benchmarks.sh`](../README.md#4-run-the-benchmark-optional) to run the set and export the report.
 
 ## 1. Stage the model
 
@@ -24,7 +24,11 @@ set -a
 set +a
 export RESULTS="$RESULTS/walkthrough"
 nvidia-smi
-bash scripts/serve.sh 65536
+mkdir -p "$RESULTS"
+log=$(mktemp "$RESULTS/serve-console.XXXXXX")
+VLLM_ENGINE_READY_TIMEOUT_S=1800 nohup bash scripts/serve.sh 65536 \
+  >"$log" 2>&1 </dev/null &
+tail -F "$log"
 ```
 
 Show the B300 and the startup log. Wait for the API to be ready.
@@ -78,20 +82,35 @@ cat "$RESULTS/baseline/summary.csv"
 cat "$RESULTS/baseline/cost.csv"
 ```
 
-Use the rows with `phase=baseline` for the performance table. If recording [SPEED-Bench](optional-benchmarks.md#speed-bench), run it now while the baseline server is still running.
+Use the rows with `phase=baseline` for the performance table.
+
+### Optional: run SPEED-Bench
+
+Run this before changing the context cap. Use the path to your prepared sample. [Prepare a SPEED-Bench sample](optional-benchmarks.md#speed-bench)
+
+```bash
+bash scripts/bench.sh speed \
+  --speed-file data/speed-coding.jsonl \
+  --speed-revision fa4e669bee2a4393c56aa8ed05a7c667897f9590 \
+  --speed-license nvidia-evaluation-dataset-license
+```
 
 ## 4. Record the FP8 context probes
 
-**Server terminal:** press Ctrl-C, then start vLLM with auto sizing:
+**Server terminal:** [stop the baseline server](serve.md#restart-or-change-the-context-cap), then start vLLM with auto sizing:
 
 ```bash
-bash scripts/serve.sh auto
+log=$(mktemp "$RESULTS/serve-console.XXXXXX")
+VLLM_ENGINE_READY_TIMEOUT_S=1800 nohup bash scripts/serve.sh auto \
+  >"$log" 2>&1 </dev/null &
+tail -F "$log"
 ```
 
-**Client terminal:** once vLLM is ready, read the effective token cap from the new startup log or `max_model_len` in the models response. Enter that value at the prompt:
+In the client terminal, wait for `/health` to return HTTP 200. Read the effective token cap from `max_model_len` in the models response or from the new startup log. Enter that value at the prompt.
 
 ```bash
 export STARTUP_LOG="$(ls -t "$RESULTS"/startup-auto.* | head -n 1)"
+curl -fsS -o /dev/null -w 'vLLM health: HTTP %{http_code}\n' "http://127.0.0.1:$PORT/health"
 grep -Ei 'max.model.len|context length|KV cache' "$STARTUP_LOG"
 curl -fsS "http://127.0.0.1:$PORT/v1/models"
 read -r -p 'Effective server cap in tokens: ' EFFECTIVE_CAP
@@ -133,6 +152,30 @@ PY
 
 Use a fresh results subdirectory in both terminals for each recording session so this comparison only covers the current session.
 
-## 5. Close the walkthrough
+## 5. Export and copy the results
 
-Copy `$RESULTS` and the staging log to private storage before releasing the GPU. Show the billed B300 compute, staging, storage, and credits separately from the per-run estimates. [Results and backup](results.md)
+In the Pod client terminal, export the same `$RESULTS` directory you used for the runs. This creates `results.json` and `results.html` alongside the raw results and logs.
+
+```bash
+python3 scripts/export_report.py "$RESULTS"
+```
+
+Send the whole results directory. Keep this terminal open for the transfer. [Runpod file transfer](https://github.com/runpod/runpodctl#file-transfer)
+
+```bash
+(cd "$(dirname "$RESULTS")" && runpodctl send "$(basename "$RESULTS")")
+```
+
+On your Mac, receive it into a fresh backup directory. Replace the placeholder with the code printed by the Pod.
+
+```bash
+command -v runpodctl >/dev/null || brew install runpod/runpodctl/runpodctl
+backup=$(mktemp -d "$HOME/Downloads/b300-results.XXXXXX")
+cd "$backup"
+runpodctl receive '<code printed by the Pod>'
+find "$backup" -name results.html -print
+```
+
+Open the HTML report and verify that the raw JSON, cost CSVs, and startup logs came across. Copy the staging log separately if it was saved outside `$RESULTS`.
+
+If you’re testing [Pi](../README.md#6-connect-a-coding-agent-optional), do that before releasing the GPU. Record the billed B300 compute, staging, storage, and credits separately from the per-run estimates. [Results and costs](results.md)

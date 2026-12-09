@@ -10,25 +10,30 @@ If you don’t have `.env` yet, run `cp .env.example .env` from the checkout. Fo
 
 ## 2. Start vLLM
 
-In the server terminal:
+Start vLLM with `nohup` in the Pod terminal. The timeout allows up to 30 minutes for the engine to become ready when loading weights from the network volume.
 
 ```bash
 cd /workspace/runpod-b300-qwen4-35b-a3b
 set -a
 . ./.env
 set +a
-bash scripts/serve.sh 65536
+
+results_dir=${RESULTS:-$PWD/results}
+mkdir -p "$results_dir"
+log=$(mktemp "$results_dir/serve-console.XXXXXX")
+VLLM_ENGINE_READY_TIMEOUT_S=1800 nohup bash scripts/serve.sh 65536 \
+  >"$log" 2>&1 </dev/null &
+printf 'Console log %s\n' "$log"
+tail -F "$log"
 ```
 
-Wait for vLLM to finish loading. The launcher prints the startup log path and binds the API to localhost.
+Wait for `OpenAI server is ready to accept requests`. Ctrl-C exits `tail` while vLLM keeps running. If you reconnect, check `/health` before starting another copy.
 
-`65536` is the baseline cap and the default when you omit the argument. For a larger window, stop vLLM with Ctrl-C and start it with automatic sizing:
+### Restart or change the context cap
 
-```bash
-bash scripts/serve.sh auto
-```
+To restart vLLM without stopping the Pod, find the `vllm serve` process with `ps -eo pid,args | grep '[v]llm serve'`, then send `kill -TERM <pid>` to that process. Wait until it exits before relaunching.
 
-Check the startup log for the effective cap before sending a long prompt.
+`65536` is the baseline cap. For a larger window, repeat the launch block with `auto` in place of `65536` and check the startup log for the effective cap. The [main README](../README.md#2-start-vllm) also has a foreground launch with the same timeout.
 
 ## 3. Send a prompt
 
@@ -45,9 +50,9 @@ curl -fsS "http://127.0.0.1:$PORT/v1/chat/completions" \
   -d '{"model":"Qwen/Qwen4-35B-A3B-FP8","messages":[{"role":"user","content":"Write a one-line greeting."}],"max_tokens":128,"temperature":0}'
 ```
 
-Press Ctrl-C in the server terminal when finished. Stop or release the pod in Runpod Console to end GPU billing.
+For a foreground server, press Ctrl-C in the server terminal when finished. Stop or release the Pod in Runpod Console to end GPU billing.
 
-For a coding agent that uses tools, restart with `bash scripts/serve.sh 65536 --agent`. [Pi and DeepSeek Harness setup](../README.md#6-connect-a-coding-agent-optional)
+For a coding agent that uses tools, stop the current server and repeat the launch block with `--agent` after `65536`. [Pi and DeepSeek Harness setup](../README.md#6-connect-a-coding-agent-optional)
 
 ## Expose inference over HTTPS
 

@@ -1,6 +1,6 @@
 # Optional benchmarks
 
-Use the same pod and exported `.env` as the [baseline](../README.md#4-run-the-benchmark-optional).
+Use the same Pod and `.env` as the [baseline](../README.md#4-run-the-benchmark-optional). The commands below refresh the report after each set.
 
 ## SPEED-Bench
 
@@ -19,29 +19,23 @@ A category is the type of prompt. This revision has enough usable prompts in `co
 Run on the B300 with the baseline server still running:
 
 ```bash
-bash scripts/bench.sh speed \
-  --speed-file data/speed-coding.jsonl \
-  --speed-revision fa4e669bee2a4393c56aa8ed05a7c667897f9590 \
-  --speed-license nvidia-evaluation-dataset-license
+bash scripts/run_benchmarks.sh speed
 ```
 
-This runs the same sample at concurrency 1 and 4. Report `results/speed/` separately as a reference check. The second run can reuse cached prefixes.
+This uses `data/speed-coding.jsonl` at concurrency 1 and 4. Pass `--speed-file` for a different sample from the pinned revision. Report `results/speed/` separately as a reference check. The second run can reuse cached prefixes.
 
 ## FP8 context ceiling
 
-Save the baseline, stop vLLM with Ctrl-C, and restart it in the server terminal:
+Save the baseline and [stop the current vLLM server](serve.md#restart-or-change-the-context-cap). Use the `nohup` launch in the serving guide with `auto` in place of `65536`, or start it in the foreground:
 
 ```bash
-bash scripts/serve.sh auto
+VLLM_ENGINE_READY_TIMEOUT_S=1800 bash scripts/serve.sh auto
 ```
 
-In the client terminal, get the effective cap from the new startup log:
+Once vLLM is ready, run all three context probes and export the report.
 
 ```bash
-export STARTUP_LOG="$(ls -t "$RESULTS"/startup-auto.* | head -n 1)"
-grep -Ei 'max.model.len|context length|KV cache' "$STARTUP_LOG"
-read -r -p 'Effective token cap: ' EFFECTIVE_CAP
-bash scripts/bench.sh context --cap "$EFFECTIVE_CAP"
+bash scripts/run_benchmarks.sh context
 ```
 
-One request runs at a time at 128K, 256K, and near 1M. Targets must leave room for 256 output tokens and 1,024 extra tokens. Find the largest successful input in `results/context/context-summary-*.json`.
+The script reads the effective cap from `/v1/models`. If the API omits it, pass `--cap` with the verified token cap from the startup log. One request runs at a time at 128K, 256K, and near 1M. Targets must leave room for 256 output tokens and 1,024 extra tokens. Find the largest successful input in `results/context/context-summary-*.json`.

@@ -1,11 +1,11 @@
 {
 	admin off
-	persist_config off
 }
 
 http://:{$PUBLIC_API_PORT:8080} {
 	bind {$PUBLIC_API_BIND:0.0.0.0}
-	@authorized header Authorization "Bearer {$PUBLIC_API_KEY}"
+	# Resolve the key per request so Caddy's autosaved config contains only the placeholder.
+	@authorized header Authorization "Bearer {env.PUBLIC_API_KEY}"
 	@api path /v1/models /v1/chat/completions /v1/completions
 
 	route {
