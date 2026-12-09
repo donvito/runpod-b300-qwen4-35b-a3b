@@ -86,14 +86,13 @@ Use the rows with `phase=baseline` for the performance table.
 
 ### Optional: run SPEED-Bench
 
-Run this on your current server at `65536` or `auto`. Use the path to your prepared sample. [Prepare a SPEED-Bench sample](optional-benchmarks.md#speed-bench)
+Keep your current vLLM server at `65536` or `auto`. The wrapper prepares the default coding sample on first use and refreshes the report.
 
 ```bash
-bash scripts/bench.sh speed \
-  --speed-file data/speed-coding.jsonl \
-  --speed-revision fa4e669bee2a4393c56aa8ed05a7c667897f9590 \
-  --speed-license nvidia-evaluation-dataset-license
+bash scripts/run_benchmarks.sh speed
 ```
+
+If the wrapper asks you to run Pod setup, install the missing tools and retry from your benchmark terminal. [SPEED-Bench setup and retry](optional-benchmarks.md#if-the-speed-bench-tools-are-missing)
 
 ## 4. Record the FP8 context probes
 

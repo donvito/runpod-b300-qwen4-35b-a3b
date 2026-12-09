@@ -12,6 +12,22 @@ bash scripts/run_benchmarks.sh speed
 
 The wrapper uses the tools installed by `scripts/setup_pod.sh` to download the pinned dataset and save a 12-prompt coding sample to `data/speed-coding.jsonl` on first use. Later runs reuse that file. [Dataset terms](https://huggingface.co/datasets/nvidia/SPEED-Bench)
 
+### If the SPEED-Bench tools are missing
+
+If the wrapper prints `Run bash scripts/setup_pod.sh to install the SPEED-Bench tools.`, run setup in a second Pod terminal and retry. You can leave vLLM running. This example uses the same report directory as the `agent-auto` context run.
+
+```bash
+cd /workspace/runpod-b300-qwen4-35b-a3b
+export RESULTS="$PWD/results/agent-auto"
+
+bash scripts/setup_pod.sh &&
+  bash scripts/run_benchmarks.sh speed
+```
+
+Setup installs the Hugging Face CLI and PyArrow into the repo’s `.venv`. The benchmark prepares the sample and refreshes `$RESULTS/results.html`.
+
+### Use a different sample
+
 To build a different sample, activate `.venv` and choose a new JSONL filename.
 
 ```bash

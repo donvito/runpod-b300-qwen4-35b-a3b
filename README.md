@@ -228,6 +228,8 @@ The script reads `.env`, runs smoke checks and warmups, and writes `results.html
 
 To run SPEED-Bench and long-context probes in one vLLM session, start with `auto` and run both sets back to back. Keep the same cap when comparing SPEED-Bench repeats. [Optional benchmark setup](docs/optional-benchmarks.md)
 
+If SPEED-Bench asks you to run Pod setup, install the missing tools and retry while vLLM keeps running. [SPEED-Bench setup and retry](docs/optional-benchmarks.md#if-the-speed-bench-tools-are-missing)
+
 ### 5. Connect an OpenAI-compatible client (optional)
 
 | Client location | Base URL | Authentication |
