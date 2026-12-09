@@ -40,7 +40,7 @@ set -a
 set +a
 ```
 
-Use the [README launch block](README.md#2-start-vllm) to run vLLM with `nohup` and a 30-minute readiness timeout.
+Use the [README launch block](README.md#2-start-vllm) to run vLLM with `nohup` and a 30-minute readiness timeout. Use `auto` for inference by default. Set `CONTEXT_CAP=65536` before starting the synthetic baseline. SPEED-Bench can use either cap.
 
 Wait for the server to be ready. In a second pod terminal, load the same `.env` and check `/health`, `/v1/models`, and a sample completion. Use the [serve guide](docs/serve.md#3-send-a-prompt) for the exact request. Report success only after a completion returns from the expected model.
 
@@ -58,7 +58,7 @@ Keep benchmark flags, model revision, and image digest consistent across compari
 
 Keep vLLM on `127.0.0.1`. When external inference is requested, expose only gateway port `8080` through Runpod HTTPS and use `scripts/expose.sh` with a private bearer key. Verify a request without the key returns `401` and an authenticated completion succeeds. [External inference setup](docs/serve.md#expose-inference-over-https)
 
-For a coding-agent demo, keep the gateway running, stop the current vLLM server, and repeat the launch block with `--agent` after `65536` to enable Qwen4 tool calling. Use [Pi or DeepSeek Harness Desktop](README.md#6-connect-a-coding-agent-optional) with the same HTTPS base URL, model ID, and private key. Restart vLLM without `--agent` before benchmarking.
+For a coding-agent demo, keep the gateway running, stop vLLM with `bash scripts/stop.sh`, and repeat the launch block with `--agent` after `"$CONTEXT_CAP"` to enable Qwen4 tool calling. Use [Pi or DeepSeek Harness Desktop](README.md#6-connect-a-coding-agent-optional) with the same HTTPS base URL, model ID, and private key. Restart vLLM without `--agent` before benchmarking.
 
 ## Make changes safely
 

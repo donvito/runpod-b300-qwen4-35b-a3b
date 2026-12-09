@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(dirname "$0")/config.sh"
-cap=${1:-65536}
+cap=${1:-auto}
 mode=${2:-}
 if [[ $# -gt 2 || ( $cap != 65536 && $cap != auto ) || ( -n $mode && $mode != --agent ) ]]; then
-  echo 'Usage: bash scripts/serve.sh [65536|auto] [--agent]' >&2
+  echo 'Usage: bash scripts/serve.sh [auto|65536] [--agent] (default: auto)' >&2
   exit 2
 fi
 [[ ${IMAGE_DIGEST:-} =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'Set IMAGE_DIGEST to the digest used to create the pod.' >&2; exit 2; }

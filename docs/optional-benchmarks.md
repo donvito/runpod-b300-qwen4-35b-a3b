@@ -16,17 +16,17 @@ python scripts/prepare_speed.py "$SPEED_PARQUET" data/speed-coding.jsonl --categ
 
 A category is the type of prompt. This revision has enough usable prompts in `coding`, `writing`, `qa` (question answering), `rag`, and `multilingual`. Use `--list-categories` to see usable counts. Set `--num-prompts` to 4–16 (default 8). Omit `--category` to allow any category, and use a new JSONL filename for each sample.
 
-Run on the B300 with the baseline server still running:
+Run on the B300 with the current vLLM server, at either `auto` or `65536`:
 
 ```bash
 bash scripts/run_benchmarks.sh speed
 ```
 
-This uses `data/speed-coding.jsonl` at concurrency 1 and 4. Pass `--speed-file` for a different sample from the pinned revision. Report `results/speed/` separately as a reference check. The second run can reuse cached prefixes.
+This uses `data/speed-coding.jsonl` at concurrency 1 and 4. Pass `--speed-file` for a different sample from the pinned revision. Keep the same context cap when comparing repeats. Report `results/speed/` separately as a reference check. The second concurrency case can reuse cached prefixes.
 
 ## FP8 context ceiling
 
-Save the baseline and [stop the current vLLM server](serve.md#restart-or-change-the-context-cap). Use the `nohup` launch in the serving guide with `auto` in place of `65536`, or start it in the foreground:
+If vLLM is already running with `auto`, go straight to the probes below. If you ran the baseline at `65536`, save it and [stop the current vLLM server](serve.md#restart-or-change-the-context-cap). Use `CONTEXT_CAP=auto` in the serving guide’s `nohup` launch, or start it in the foreground:
 
 ```bash
 VLLM_ENGINE_READY_TIMEOUT_S=1800 bash scripts/serve.sh auto

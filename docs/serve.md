@@ -10,7 +10,7 @@ If you don’t have `.env` yet, run `cp .env.example .env` from the checkout. Fo
 
 ## 2. Start vLLM
 
-Start vLLM with `nohup` in the Pod terminal. The timeout allows up to 30 minutes for the engine to become ready when loading weights from the network volume.
+Start vLLM with `nohup` in the Pod terminal. The default cap is `auto`. Set `CONTEXT_CAP=65536` for the synthetic baseline. SPEED-Bench can use either cap. The timeout allows up to 30 minutes for the engine to become ready when loading weights from the network volume.
 
 ```bash
 cd /workspace/runpod-b300-qwen4-35b-a3b
@@ -18,10 +18,11 @@ set -a
 . ./.env
 set +a
 
+CONTEXT_CAP=auto
 results_dir=${RESULTS:-$PWD/results}
 mkdir -p "$results_dir"
 log=$(mktemp "$results_dir/serve-console.XXXXXX")
-VLLM_ENGINE_READY_TIMEOUT_S=1800 nohup bash scripts/serve.sh 65536 \
+VLLM_ENGINE_READY_TIMEOUT_S=1800 nohup bash scripts/serve.sh "$CONTEXT_CAP" \
   >"$log" 2>&1 </dev/null &
 printf 'Console log %s\n' "$log"
 tail -F "$log"
@@ -31,9 +32,15 @@ Wait for `OpenAI server is ready to accept requests`. Ctrl-C exits `tail` while 
 
 ### Restart or change the context cap
 
-To restart vLLM without stopping the Pod, find the `vllm serve` process with `ps -eo pid,args | grep '[v]llm serve'`, then send `kill -TERM <pid>` to that process. Wait until it exits before relaunching.
+In the Pod terminal, stop the current vLLM server before running the launch block again.
 
-`65536` is the baseline cap. For a larger window, repeat the launch block with `auto` in place of `65536` and check the startup log for the effective cap. The [main README](../README.md#2-start-vllm) also has a foreground launch with the same timeout.
+```bash
+bash scripts/stop.sh
+```
+
+The script sends `SIGTERM` and waits up to 60 seconds. If it lists multiple servers, pass the intended PID as the first argument. Relaunch after shutdown completes.
+
+To switch caps, set `CONTEXT_CAP` to `auto` or `65536` in the launch block. With `auto`, check the startup log or `/v1/models` for the effective cap. The [main README](../README.md#2-start-vllm) also has a foreground launch with the same timeout.
 
 ## 3. Send a prompt
 
@@ -52,7 +59,7 @@ curl -fsS "http://127.0.0.1:$PORT/v1/chat/completions" \
 
 For a foreground server, press Ctrl-C in the server terminal when finished. Stop or release the Pod in Runpod Console to end GPU billing.
 
-For a coding agent that uses tools, stop the current server and repeat the launch block with `--agent` after `65536`. [Pi and DeepSeek Harness setup](../README.md#6-connect-a-coding-agent-optional)
+For a coding agent that uses tools, stop the current server and repeat the launch block with `--agent` after `"$CONTEXT_CAP"`. [Pi and DeepSeek Harness setup](../README.md#6-connect-a-coding-agent-optional)
 
 ## Expose inference over HTTPS
 

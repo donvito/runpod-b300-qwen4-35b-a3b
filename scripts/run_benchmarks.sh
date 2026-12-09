@@ -6,7 +6,7 @@ usage() {
 Usage: bash scripts/run_benchmarks.sh [baseline|speed|context] [bench options]
 
   baseline  Run smoke checks and the full baseline matrix (default).
-  speed     Run the prepared SPEED-Bench sample at concurrency 1 and 4.
+  speed     Run the prepared sample at concurrency 1 and 4 on auto or 65536.
             Default sample: data/speed-coding.jsonl. Override with --speed-file.
   context   Run 128K, 256K, and near-1M probes on a server started with auto.
             Reads max_model_len from /v1/models. Use --cap if it is absent.
@@ -44,16 +44,17 @@ source "$scripts_dir/config.sh"
 server_results=$RESULTS
 export RESULTS=${results_override:-$RESULTS}
 
-profile=65536
+profiles=(65536)
 defaults=()
 case "$mode" in
   speed)
+    profiles=(65536 auto)
     defaults=(--speed-file "$scripts_dir/../data/speed-coding.jsonl"
       --speed-revision fa4e669bee2a4393c56aa8ed05a7c667897f9590
       --speed-license nvidia-evaluation-dataset-license)
     ;;
   context)
-    profile=auto
+    profiles=(auto)
     has_cap=false
     for option in "$@"; do
       case "$option" in
@@ -84,10 +85,12 @@ for entry in json.load(sys.stdin)["data"]:
 esac
 
 if [[ -z ${STARTUP_LOG:-} ]]; then
-  for log in "$server_results"/startup-"$profile".* "$RESULTS"/startup-"$profile".*; do
-    if [[ -f $log && ( -z ${STARTUP_LOG:-} || $log -nt $STARTUP_LOG ) ]]; then
-      export STARTUP_LOG="$log"
-    fi
+  for profile in "${profiles[@]}"; do
+    for log in "$server_results"/startup-"$profile".* "$RESULTS"/startup-"$profile".*; do
+      if [[ -f $log && ( -z ${STARTUP_LOG:-} || $log -nt $STARTUP_LOG ) ]]; then
+        export STARTUP_LOG="$log"
+      fi
+    done
   done
 fi
 

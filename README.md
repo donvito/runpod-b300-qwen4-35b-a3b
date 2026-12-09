@@ -155,10 +155,10 @@ Choose the context cap before starting vLLM. The cap includes prompt, template, 
 
 | Goal | `serve.sh` argument |
 | --- | --- |
-| Standard inference, baseline, or SPEED-Bench | `65536` |
-| Longer inference or the 128K, 256K, and near-1M probes | `auto` |
+| Inference, SPEED-Bench, or the 128K, 256K, and near-1M probes | `auto` (default) |
+| Synthetic baseline | `65536` |
 
-Once preload verification passes, run this block. For longer contexts, replace `65536` with `auto` in the launch line. vLLM stays running if the terminal disconnects. The startup timeout is 30 minutes.
+Once preload verification passes, run this block. Set `CONTEXT_CAP=65536` before launching if you plan to run the synthetic baseline. vLLM stays running if the terminal disconnects. The startup timeout is 30 minutes.
 
 ```bash
 cd /workspace/runpod-b300-qwen4-35b-a3b
@@ -166,15 +166,16 @@ set -a
 . ./.env
 set +a
 
+CONTEXT_CAP=auto
 mkdir -p "$RESULTS"
 log=$(mktemp "$RESULTS/serve-console.XXXXXX")
-VLLM_ENGINE_READY_TIMEOUT_S=1800 nohup bash scripts/serve.sh 65536 \
+VLLM_ENGINE_READY_TIMEOUT_S=1800 nohup bash scripts/serve.sh "$CONTEXT_CAP" \
   >"$log" 2>&1 </dev/null &
 
 tail -F "$log"
 ```
 
-`tail -F` shows startup logs live. Wait for `OpenAI server is ready to accept requests`. Ctrl-C exits the log view while vLLM keeps running. With `auto`, check the effective cap in the startup log or `/v1/models`. To change the cap later, restart vLLM while keeping the Pod running. [Restart instructions](docs/serve.md#restart-or-change-the-context-cap)
+`tail -F` shows startup logs live. Wait for `OpenAI server is ready to accept requests`. Ctrl-C exits the log view while vLLM keeps running. With `auto`, check the effective cap in the startup log or `/v1/models`. To change the cap later, run `bash scripts/stop.sh`, then relaunch vLLM while keeping the Pod running. [Restart instructions](docs/serve.md#restart-or-change-the-context-cap)
 
 <details>
 <summary>Optional foreground launch</summary>
@@ -185,7 +186,8 @@ Use this in place of `nohup` if you want Ctrl-C to stop the server. Use `65536` 
 set -a
 . ./.env
 set +a
-VLLM_ENGINE_READY_TIMEOUT_S=1800 bash scripts/serve.sh 65536
+CONTEXT_CAP=auto
+VLLM_ENGINE_READY_TIMEOUT_S=1800 bash scripts/serve.sh "$CONTEXT_CAP"
 ```
 
 </details>
@@ -219,10 +221,10 @@ The script reads `.env`, runs smoke checks and warmups, and writes `results.html
 
 | Optional set | Command | Server cap |
 | --- | --- | --- |
-| SPEED-Bench with a prepared sample | `bash scripts/run_benchmarks.sh speed` | Keep `65536` |
+| SPEED-Bench with a prepared sample | `bash scripts/run_benchmarks.sh speed` | Keep the current `auto` or `65536` server |
 | Long-context probes | `bash scripts/run_benchmarks.sh context` | Start with `auto` |
 
-If you’re running both, finish SPEED-Bench before switching to `auto`. If you only want long-context inference or tests, you can start with `auto` immediately. [Optional benchmark setup](docs/optional-benchmarks.md)
+To run SPEED-Bench and long-context probes in one vLLM session, start with `auto` and run both sets back to back. Keep the same cap when comparing SPEED-Bench repeats. [Optional benchmark setup](docs/optional-benchmarks.md)
 
 ### 5. Connect an OpenAI-compatible client (optional)
 
@@ -251,7 +253,7 @@ curl -fsS "$RUNPOD_BASE_URL/chat/completions" \
 
 ### 6. Connect a coding agent (optional)
 
-Complete step 5 and leave the gateway running. For tool use, add `--agent` after `65536` or `auto` in the [startup block](#2-start-vllm). If vLLM is already running, stop it before relaunching. [How to stop the background server](docs/serve.md#restart-or-change-the-context-cap)
+Complete step 5 and leave the gateway running. For tool use, add `--agent` after `"$CONTEXT_CAP"` in the [startup block](#2-start-vllm). If vLLM is already running, stop it before relaunching. [How to stop the background server](docs/serve.md#restart-or-change-the-context-cap)
 
 #### Terminal: Pi
 
@@ -361,7 +363,8 @@ docker run --gpus all \
 | --- | --- |
 | [`setup_pod.sh`](scripts/setup_pod.sh) | Install Pod tools and prepare or reuse the checkout on `/workspace`. |
 | [`preload.sh`](scripts/preload.sh) | Download and verify the pinned FP8 checkpoint. |
-| [`serve.sh`](scripts/serve.sh) | Start vLLM on one B300 with a 65,536-token cap or `auto`. Add `--agent` for tool calling. |
+| [`serve.sh`](scripts/serve.sh) | Start vLLM on one B300 with `auto` by default. Use `65536` for baseline benchmarks and `--agent` for tool calling. |
+| [`stop.sh`](scripts/stop.sh) | Send SIGTERM to vLLM and wait for it to stop while the Pod stays running. |
 | [`expose.sh`](scripts/expose.sh) | Start the optional authenticated [HTTPS gateway](docs/serve.md#expose-inference-over-https). |
 | [`smoke.sh`](scripts/smoke.sh) | Check the API with a short completion and a 32,768-token prompt. |
 | [`bench.sh`](scripts/bench.sh) | Run the baseline, SPEED-Bench, or context probes. Use `--help` for options. |

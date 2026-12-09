@@ -86,7 +86,7 @@ Use the rows with `phase=baseline` for the performance table.
 
 ### Optional: run SPEED-Bench
 
-Run this before changing the context cap. Use the path to your prepared sample. [Prepare a SPEED-Bench sample](optional-benchmarks.md#speed-bench)
+Run this on your current server at `65536` or `auto`. Use the path to your prepared sample. [Prepare a SPEED-Bench sample](optional-benchmarks.md#speed-bench)
 
 ```bash
 bash scripts/bench.sh speed \
