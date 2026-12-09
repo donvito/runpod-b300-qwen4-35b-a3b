@@ -1,0 +1,687 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How Qwen4-35B-A3B performed on one Runpod B300</title>
+<style>
+  :root {
+    color-scheme: light;
+    --ink: #192437;
+    --muted: #4c5c70;
+    --line: #dce5ed;
+    --soft: #f2f7fa;
+    --link: #125477;
+    --code-bg: #162639;
+    --code-ink: #eef6fa;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    background: #fff;
+    color: var(--ink);
+    font: 1rem/1.65 system-ui, -apple-system, sans-serif;
+    margin: 0;
+  }
+  main {
+    max-width: 62rem;
+    margin: auto;
+    padding: clamp(1.25rem, 5vw, 4rem);
+  }
+  h1, h2, h3 {
+    font-family: Georgia, "Times New Roman", serif;
+    font-weight: 700;
+    line-height: 1.12;
+    letter-spacing: -.025em;
+    text-wrap: balance;
+  }
+  h1 {
+    font-size: clamp(2.25rem, 6vw, 4rem);
+    margin: 0 0 1.25rem;
+    max-width: 24ch;
+  }
+  h1 + p { color: var(--muted); font-size: clamp(1.08rem, 2vw, 1.23rem); }
+  h2 {
+    border-top: 1px solid var(--line);
+    font-size: clamp(1.65rem, 4vw, 2.35rem);
+    margin: 2.75rem 0 1rem;
+    padding-top: 1.25rem;
+  }
+  h3 { font-size: clamp(1.25rem, 3vw, 1.65rem); margin: 1.85rem 0 .65rem; }
+  p, ul, ol { margin: 0 0 1.05rem; }
+  a { color: var(--link); text-underline-offset: .15em; }
+  a:hover { text-decoration-thickness: 2px; }
+  a.deploy-link {
+    background: var(--link);
+    border-radius: .35rem;
+    color: #fff;
+    display: inline-block;
+    line-height: 1.35;
+    padding: .45em .8em;
+    text-decoration: none;
+  }
+  a.deploy-link:hover { background: #193e55; text-decoration: underline; }
+  :focus-visible { outline: 2px solid var(--link); outline-offset: 3px; }
+  code { font: .87em/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; }
+  :not(pre) > code {
+    background: var(--soft);
+    border-radius: .25rem;
+    padding: .1em .25em;
+    overflow-wrap: anywhere;
+  }
+  pre {
+    background: var(--code-bg);
+    border-radius: .55rem;
+    color: var(--code-ink);
+    margin: 1.1rem 0 1.35rem;
+    overflow-x: auto;
+    padding: 1rem 1.125rem;
+  }
+  pre > code { font-size: .85rem; }
+  blockquote {
+    background: var(--soft);
+    border-inline-start: .22rem solid #42809c;
+    border-radius: 0 .35rem .35rem 0;
+    color: var(--muted);
+    margin: 1.3rem 0;
+    padding: .8rem 1rem;
+  }
+  blockquote > p { margin: 0; }
+  .table-scroll {
+    border: 1px solid var(--line);
+    border-radius: .55rem;
+    margin: 1rem 0 1.35rem;
+    overflow-x: auto;
+  }
+  table {
+    border-collapse: collapse;
+    font-size: .88rem;
+    font-variant-numeric: tabular-nums;
+    width: 100%;
+  }
+  th, td {
+    border-bottom: 1px solid var(--line);
+    padding: .58rem .65rem;
+    text-align: left;
+    vertical-align: top;
+  }
+  th { background: var(--soft); }
+  td[style*="text-align: right"], th[style*="text-align: right"] { white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+  tbody tr:nth-child(even) { background: #fafcfd; }
+  @media (max-width: 36rem) {
+    pre { padding: .8rem; }
+    table { font-size: .82rem; }
+  }
+  @media print {
+    main { max-width: none; padding: 0; }
+    pre { background: var(--soft); color: var(--ink); white-space: pre-wrap; }
+    .table-scroll { overflow: visible; }
+    h2, h3 { break-after: avoid; }
+    blockquote, tr { break-inside: avoid; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+</style>
+</head>
+<body>
+<main>
+<article>
+<h1 id="how-qwen4-35b-a3b-performed-on-one-runpod-b300">How
+Qwen4-35B-A3B performed on one Runpod B300</h1>
+<p>How much can <a
+href="https://vllm.ai/blog/2026-12-04-qwen4-35b-a3b">Qwen4-35B-A3B</a>
+do on a single GPU? I tested the FP8 version on one NVIDIA B300 on
+Runpod. I started with a chat request, then tried several requests at
+once and checked how much text the server could handle in one go.</p>
+<ul>
+<li><strong>Four requests at once got more work done overall.</strong>
+At its fastest, the server generated about 1,108 tokens per second
+across those requests. Each reply took longer to finish than when I sent
+requests one at a time.</li>
+<li><strong>One request handled just over a million input
+tokens.</strong> That tells me how much text the server could accept in
+this setup. Testing whether the model can find a detail buried in that
+text takes a different experiment.</li>
+<li><strong>The first successful startup took about 19 minutes.</strong>
+I spent more GPU time getting the server ready than running the
+benchmark.</li>
+</ul>
+<p><a href="#reproduce-the-run-on-runpod">Runpod walkthrough</a> · <a
+href="#apps-built-with-a-coding-agent">App examples</a> · <a
+href="https://github.com/donvito/runpod-b300-qwen4-35b-a3b">GitHub
+repo</a></p>
+<h2 id="what-i-measured">What I measured</h2>
+<p>I followed the vLLM team and Inferact’s launch article to set up the
+server. Their published B300 results used SPEED-Bench coding prompts.
+For the speed numbers below, I used generated test prompts of fixed
+lengths and sent them from inside the Runpod Pod. <a
+href="https://vllm.ai/blog/2026-12-04-qwen4-35b-a3b">Qwen4-35B-A3B on
+vLLM: Day-0 Support</a></p>
+<p>I sent prompts of <strong>8,192 and 32,768 input tokens</strong>, one
+at a time or up to four at once. Tokens are the pieces of text the model
+reads and writes. I ran each combination twice with 32 requests per pass
+and 256 generated tokens per request. The server had a
+<strong>65,536-token</strong> limit for these tests. All <strong>256
+measured requests</strong> completed without errors.</p>
+<p>The table answers three questions. <strong>TTFT</strong> is how long
+it took for the answer to start. <strong>TPOT</strong> is the time per
+generated token once the answer started. <strong>E2E</strong> is how
+long the whole request took. The <strong>output tokens/sec</strong>
+column shows how much text the server generated across all requests in a
+pass. For timings, <strong>p50</strong> is the middle result and
+<strong>p95</strong> shows what a slower request took.</p>
+<!-- Refresh this table and the performance and cost observations when replacing the current benchmark run. -->
+
+<div class="table-scroll" tabindex="0" role="region" aria-label="Article table">
+<table>
+<thead>
+<tr>
+<th style="text-align: right;">Input tokens</th>
+<th style="text-align: right;">Concurrency</th>
+<th style="text-align: right;">Pass</th>
+<th style="text-align: right;">Output tokens/sec</th>
+<th style="text-align: right;">TTFT p50 / p95 (ms)</th>
+<th style="text-align: right;">TPOT p50 / p95 (ms)</th>
+<th style="text-align: right;">E2E p50 / p95 (ms)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">8,192</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">509.5</td>
+<td style="text-align: right;">113 / 155</td>
+<td style="text-align: right;">1.40 / 1.98</td>
+<td style="text-align: right;">481 / 636</td>
+</tr>
+<tr>
+<td style="text-align: right;">8,192</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">490.2</td>
+<td style="text-align: right;">111 / 146</td>
+<td style="text-align: right;">1.47 / 2.18</td>
+<td style="text-align: right;">494 / 666</td>
+</tr>
+<tr>
+<td style="text-align: right;">8,192</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">1,066.4</td>
+<td style="text-align: right;">185 / 405</td>
+<td style="text-align: right;">2.73 / 4.17</td>
+<td style="text-align: right;">921 / 1,317</td>
+</tr>
+<tr>
+<td style="text-align: right;">8,192</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">1,107.7</td>
+<td style="text-align: right;">284 / 452</td>
+<td style="text-align: right;">2.11 / 3.65</td>
+<td style="text-align: right;">827 / 1,277</td>
+</tr>
+<tr>
+<td style="text-align: right;">32,768</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">303.6</td>
+<td style="text-align: right;">443 / 524</td>
+<td style="text-align: right;">1.44 / 2.27</td>
+<td style="text-align: right;">821 / 1,039</td>
+</tr>
+<tr>
+<td style="text-align: right;">32,768</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">306.0</td>
+<td style="text-align: right;">445 / 531</td>
+<td style="text-align: right;">1.43 / 1.80</td>
+<td style="text-align: right;">800 / 943</td>
+</tr>
+<tr>
+<td style="text-align: right;">32,768</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">546.5</td>
+<td style="text-align: right;">699 / 1,178</td>
+<td style="text-align: right;">4.15 / 6.04</td>
+<td style="text-align: right;">1,829 / 2,333</td>
+</tr>
+<tr>
+<td style="text-align: right;">32,768</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">553.5</td>
+<td style="text-align: right;">935 / 1,427</td>
+<td style="text-align: right;">3.50 / 5.21</td>
+<td style="text-align: right;">1,811 / 2,016</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3 id="four-requests-at-once-got-more-done-overall">Four requests at
+once got more done overall</h3>
+<p>With four requests running at once, the server generated
+<strong>2.17×</strong> as much text per second with 8K inputs and
+<strong>1.80×</strong> as much with 32K inputs. Those are averages
+across both passes. For the slower 32K requests (p95), a full reply took
+<strong>0.94–1.04 seconds</strong> with one request at a time and
+<strong>2.02–2.33 seconds</strong> with four. If I’m waiting for a
+coding agent, I care how long each turn takes. If I’m running a batch, I
+also care how much work finishes in a minute.</p>
+<h3 id="longer-prompts-took-more-time-to-start-answering">Longer prompts
+took more time to start answering</h3>
+<p>Sending one request at a time, the wait for text to start appearing
+rose from <strong>146–155 ms</strong> with 8K inputs to <strong>524–531
+ms</strong> with 32K inputs at p95. Once text started appearing, the
+typical pace was about the same at <strong>1.4–1.5 ms</strong> per
+generated token.</p>
+<blockquote>
+<p><strong>Screenshot placeholder — benchmark report.</strong> Show the
+eight baseline rows and highlight the 32K latency difference between
+concurrency 1 and 4.</p>
+</blockquote>
+<h3 id="one-request-handled-just-over-a-million-input-tokens">One
+request handled just over a million input tokens</h3>
+<p>In a separate run with the context limit set to <code>auto</code> and
+tool calling enabled, the server accepted <strong>1,047,296 input
+tokens</strong> and returned 256 output tokens. I used generated test
+input and left 1,024 extra tokens of room. I'd run this several times to
+see how much the response time varies, then try a real document and ask
+questions about details in it.</p>
+<blockquote>
+<p><strong>Screenshot placeholder — long-context result.</strong> Show
+the largest successful input and the server’s effective cap.</p>
+</blockquote>
+<h2 id="startup-time-and-gpu-cost">Startup time and GPU cost</h2>
+<p>My first vLLM launch hit the <strong>600-second readiness
+timeout</strong> with checkpoint shards still loading from the network
+volume. The 64K retry used a 1,800-second timeout and took <strong>19m
+14s</strong> from <code>vllm serve</code> to API readiness. That
+successful startup alone cost more GPU time than the entire benchmark
+sequence. If the goal is SPEED-Bench plus long-context testing, starting
+with <code>auto</code> lets both share the same server.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Article table">
+<table>
+<thead>
+<tr>
+<th>Current run</th>
+<th style="text-align: right;">Elapsed time</th>
+<th style="text-align: right;">Estimated GPU cost at $9.29/hr</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Eight measured baseline passes</td>
+<td style="text-align: right;">5m 05s</td>
+<td style="text-align: right;">$0.79</td>
+</tr>
+<tr>
+<td>All baseline runner attempts, including smoke and warmup</td>
+<td style="text-align: right;">6m 48s</td>
+<td style="text-align: right;">$1.05</td>
+</tr>
+<tr>
+<td>Successful 64K vLLM startup</td>
+<td style="text-align: right;">19m 14s</td>
+<td style="text-align: right;">$2.98</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The estimates use elapsed seconds × hourly GPU rate ÷ 3,600. The
+<strong>$1.05</strong> includes the <strong>$0.79</strong> for the
+measured passes. Runner wall time includes client setup, while output
+throughput uses the vLLM benchmark’s timed request interval. If you run
+this yourself, budget for any failed startup attempts, idle time, and
+staging or storage charges.</p>
+<p><strong>Actual Runpod bill:</strong> [Add billed B300 and staging
+time, container and network storage charges, credits applied, and net
+cost.]</p>
+<blockquote>
+<p><strong>Screenshot placeholder — billing breakdown.</strong> Show the
+relevant charges and credits. Crop out account and payment details.</p>
+</blockquote>
+<h2 id="apps-built-with-a-coding-agent">Apps built with a coding
+agent</h2>
+<p>The serving measurements explain speed and context fit. The app
+examples will show how Qwen4-35B-A3B handles a concrete build task. Each
+example records the prompt, what the agent produced, and what worked
+when the app ran.</p>
+<h3 id="app-example-1--app-name">App example 1 — [App name]</h3>
+<ul>
+<li><strong>Prompt</strong> — [What I asked the model to build and the
+constraints I gave it.]</li>
+<li><strong>Result</strong> — [What the agent shipped, which tools it
+used, and any fixes I made.]</li>
+<li><strong>Verification</strong> — [What I tried in the running app and
+what passed or still needs work.]</li>
+</ul>
+<blockquote>
+<p><strong>Screenshot placeholder — app example 1.</strong> Show the
+finished app running.</p>
+</blockquote>
+<h3 id="app-example-2--app-name">App example 2 — [App name]</h3>
+<ul>
+<li><strong>Prompt</strong> — [The task and the behavior the app needed
+to support.]</li>
+<li><strong>Result</strong> — [What the agent produced and how many
+attempts it took to get it running.]</li>
+<li><strong>Verification</strong> — [The test, interaction, or
+reproduction steps I used to check it.]</li>
+</ul>
+<blockquote>
+<p><strong>Screenshot placeholder — app example 2.</strong> Show the
+app’s main workflow or state.</p>
+</blockquote>
+<h2 id="reproduce-the-run-on-runpod">Reproduce the run on Runpod</h2>
+<p>Use the <a
+href="https://github.com/donvito/runpod-b300-qwen4-35b-a3b">GitHub
+repo</a> to follow along. Steps 1–3 cover inference inside the Pod.
+Benchmarking, Mac access, and coding-agent setup are optional. An agent
+helping with setup can start with <a
+href="https://github.com/donvito/runpod-b300-qwen4-35b-a3b/blob/main/AGENTS.md">AGENTS.md</a>.</p>
+<h3 id="1-create-the-runpod-volume-and-b300-pod">1. Create the Runpod
+volume and B300 Pod</h3>
+<p><strong>New to Runpod?</strong> <a
+href="https://runpod.io?ref=8bqk5x4c">Sign up with my referral link</a>.
+If you’re eligible, we both receive Runpod credit after you spend your
+first $10. <a
+href="https://www.runpod.io/referral-and-affiliate-program">Runpod
+referral program</a></p>
+<p><strong><a class="deploy-link" href="https://console.runpod.io/deploy">Already have an
+account? Check B300 availability</a></strong></p>
+<p>On your Mac, clone the repo and look up the image digest. The
+preflight is optional and runs without a GPU. The digest lookup requires
+Docker CLI and Buildx.</p>
+<pre class="bash"><code>git clone https://github.com/donvito/runpod-b300-qwen4-35b-a3b.git
+cd runpod-b300-qwen4-35b-a3b
+python3 tests/preflight.py
+docker buildx imagetools inspect vllm/vllm-openai:qwen4</code></pre>
+<p>Copy the digest from the <strong><code>linux/amd64</code></strong>
+manifest entry. In Runpod, enter
+<code>vllm/vllm-openai@sha256:&lt;digest&gt;</code> in <strong>Container
+image</strong>. In the repo’s <code>.env</code>,
+<code>IMAGE_DIGEST</code> takes only the
+<code>sha256:&lt;digest&gt;</code> part. The digest pins the container
+image. <code>MODEL_REV</code> separately pins the Hugging Face
+checkpoint.</p>
+<blockquote>
+<p><strong>Screenshot placeholder — Docker Buildx output.</strong>
+Highlight the <code>linux/amd64</code> manifest entry and the digest to
+copy.</p>
+</blockquote>
+<p>In Runpod Console, check B300 availability in <strong>Secure
+Cloud</strong>, then create a <strong>250 GB Standard network
+volume</strong> in the same data center. I named mine
+<code>qwen4-b300</code>. In <strong>Pods → Deploy → Workload → Create
+new</strong>, use these settings. <a
+href="https://docs.runpod.io/storage/network-volumes#network-volumes-for-pods">Runpod
+network volumes</a> · <a
+href="https://docs.runpod.io/pods/templates/manage-templates#template-configuration-options">Runpod
+template settings</a></p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Article table">
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Template type and compute</td>
+<td>Pods, NVIDIA GPU</td>
+</tr>
+<tr>
+<td>GPU</td>
+<td>1× B300 at deployment</td>
+</tr>
+<tr>
+<td>Container image</td>
+<td><code>vllm/vllm-openai@sha256:&lt;linux_amd64_digest&gt;</code></td>
+</tr>
+<tr>
+<td>Container disk</td>
+<td>30 GB</td>
+</tr>
+<tr>
+<td>Persistent storage</td>
+<td>Select your network volume and mount it at
+<code>/workspace</code></td>
+</tr>
+<tr>
+<td>HTTP ports</td>
+<td>Add <code>8080</code> only if you want Mac access through the
+gateway. Keep <code>8000</code> private.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Paste this into <strong>Container start command</strong>. It keeps
+the container running while you configure and start vLLM yourself.</p>
+<pre class="json"><code>{&quot;entrypoint&quot;:[&quot;/bin/bash&quot;,&quot;-lc&quot;],&quot;cmd&quot;:[&quot;exec sleep infinity&quot;]}</code></pre>
+<p>Save the template, confirm that you’ve selected one B300 and the
+network volume, and check the hourly estimate before deploying. My B300
+was listed at <strong>$9.29 USD/hour</strong>. <a
+href="https://docs.runpod.io/pods/manage-pods#deploy-a-pod">Runpod Pod
+deployment</a></p>
+<blockquote>
+<p><strong>Screenshot placeholder — template and deployment.</strong>
+Show the pinned image, one B300, 30 GB container disk, and the network
+volume at <code>/workspace</code>. Crop out account details.</p>
+</blockquote>
+<h3 id="2-set-up-the-pod-and-start-vllm">2. Set up the Pod and start
+vLLM</h3>
+<p>Open a Pod terminal. Verify the GPU and mount, then run the
+bootstrap. It installs tools such as Git and Caddy, prepares the
+checkout, and reuses any existing <code>.env</code> and model cache on
+the volume.</p>
+<pre class="bash"><code>nvidia-smi -L
+findmnt --mountpoint /workspace
+df -h / /workspace
+
+bootstrap=$(mktemp)
+curl -fsSL https://raw.githubusercontent.com/donvito/runpod-b300-qwen4-35b-a3b/main/scripts/setup_pod.sh \
+  -o &quot;$bootstrap&quot; &amp;&amp;
+  bash &quot;$bootstrap&quot; &amp;&amp;
+  cd /workspace/runpod-b300-qwen4-35b-a3b</code></pre>
+<p>Set <code>IMAGE_DIGEST</code> in <code>.env</code> to the digest you
+deployed and <code>GPU_RATE_USD_PER_HOUR</code> to the rate shown in
+your console. The measurements above use these pins and rate:</p>
+<pre class="dotenv"><code>IMAGE_DIGEST=sha256:5db74326d369be645e368454e81e0fd46e5bc0b383996254838bd776ebcd88ae
+MODEL_REV=aeea6b313e3ce2b4df043194bcb0aa3a5a25ec9c
+GPU_RATE_USD_PER_HOUR=9.29</code></pre>
+<p>If the weights aren’t staged yet, download and verify the pinned
+checkpoint for <code>Qwen/Qwen4-35B-A3B-FP8</code> on
+<code>/workspace/hf</code>. You can also <a
+href="https://github.com/donvito/runpod-b300-qwen4-35b-a3b/blob/main/docs/staging.md">stage
+it on a separate Pod</a> and attach that volume to the B300 later.</p>
+<pre class="bash"><code>(
+  set -e
+  . ./.venv/bin/activate
+  set -a
+  . ./.env
+  set +a
+  bash scripts/preload.sh
+)</code></pre>
+<p>The launch script uses the NVIDIA settings from the vLLM article,
+including its Rust frontend, FP8 weights and indexer, NVFP4 cache for
+attention, prefix caching, and three draft tokens proposed with
+multi-token prediction (MTP) and index sharing. <a
+href="https://vllm.ai/blog/2026-12-04-qwen4-35b-a3b#serving-qwen4-in-vllm">vLLM’s
+Qwen4-35B-A3B serving details</a></p>
+<p>Start with <code>auto</code> for inference and long-context testing.
+Change <code>CONTEXT_CAP</code> to <code>65536</code> before launching
+to reproduce the synthetic baseline. The cap covers prompt, template,
+and output tokens.</p>
+<pre class="bash"><code>set -a
+. ./.env
+set +a
+
+CONTEXT_CAP=auto
+mkdir -p &quot;$RESULTS&quot;
+log=$(mktemp &quot;$RESULTS/serve-console.XXXXXX&quot;)
+VLLM_ENGINE_READY_TIMEOUT_S=1800 nohup bash scripts/serve.sh &quot;$CONTEXT_CAP&quot; \
+  &gt;&quot;$log&quot; 2&gt;&amp;1 &lt;/dev/null &amp;
+
+tail -F &quot;$log&quot;</code></pre>
+<p>Wait for
+<strong><code>OpenAI server is ready to accept requests</code></strong>.
+Ctrl-C exits <code>tail</code> while vLLM keeps running. Use
+<code>python3 scripts/startup_time.py --cap "$CONTEXT_CAP"</code> to
+measure your launch from the saved log.</p>
+<blockquote>
+<p><strong>Screenshot placeholder — vLLM startup.</strong> Show the
+<code>command:</code> line, readiness line, and measured startup time.
+Hide the Web Terminal URL.</p>
+</blockquote>
+<h3 id="3-send-a-test-completion">3. Send a test completion</h3>
+<p>Run this from the checkout in the Pod terminal. The health check must
+pass before the chat request runs.</p>
+<pre class="bash"><code>curl -fsS &quot;http://127.0.0.1:$PORT/health&quot; &amp;&amp;
+curl -fsS &quot;http://127.0.0.1:$PORT/v1/chat/completions&quot; \
+  -H &#39;Content-Type: application/json&#39; \
+  -d &#39;{&quot;model&quot;:&quot;Qwen/Qwen4-35B-A3B-FP8&quot;,&quot;messages&quot;:[{&quot;role&quot;:&quot;user&quot;,&quot;content&quot;:&quot;Write a one-line greeting.&quot;}],&quot;max_tokens&quot;:128}&#39;</code></pre>
+<p>My smoke request returned a greeting with
+<code>finish_reason: stop</code>. It used <strong>28 input tokens and 36
+output tokens</strong>. The response included reasoning text before the
+greeting in <code>message.content</code> in the baseline
+configuration.</p>
+<blockquote>
+<p><strong>Screenshot placeholder — successful localhost
+inference.</strong> Show the model ID and the completion, with private
+terminal details cropped out.</p>
+</blockquote>
+<h3 id="4-run-the-benchmarks-optional">4. Run the benchmarks
+(optional)</h3>
+<p>For the synthetic comparison, run vLLM at <code>65536</code> with
+agent mode disabled. The benchmark client runs inside the Pod over
+loopback.</p>
+<pre class="bash"><code>bash scripts/run_benchmarks.sh baseline</code></pre>
+<p>The wrapper runs smoke checks, warmups, and the full matrix, then
+generates the report. For optional reference checks, <a
+href="https://github.com/donvito/runpod-b300-qwen4-35b-a3b/blob/main/docs/optional-benchmarks.md#speed-bench">prepare
+the SPEED-Bench sample</a>. The context runner checks the effective cap
+before testing 128K, 256K, and near 1M. Run both commands on the same
+<code>auto</code> server.</p>
+<pre class="bash"><code>bash scripts/run_benchmarks.sh speed
+bash scripts/run_benchmarks.sh context</code></pre>
+<h3 id="5-connect-from-your-mac-and-try-a-coding-agent-optional">5.
+Connect from your Mac and try a coding agent (optional)</h3>
+<p>Expose HTTP port <code>8080</code> on the Pod and leave vLLM
+listening on <code>127.0.0.1:8000</code>. The included Caddy gateway
+requires a bearer key and forwards the OpenAI-compatible routes used
+here. Runpod’s HTTP proxy supplies the HTTPS URL. <a
+href="https://docs.runpod.io/pods/configuration/expose-ports#http-access-via-runpod-proxy">Runpod
+HTTP proxy</a></p>
+<p>Generate the gateway key on your Mac. In a separate Pod terminal,
+paste the same key when running the gateway command.</p>
+<pre class="bash"><code># Mac terminal
+export PUBLIC_API_KEY=&quot;$(openssl rand -hex 32)&quot;
+printf &#39;%s&#39; &quot;$PUBLIC_API_KEY&quot; | pbcopy</code></pre>
+<pre class="bash"><code># Pod gateway terminal, from the repo checkout
+read -rsp &#39;Paste the gateway key: &#39; PUBLIC_API_KEY &amp;&amp;
+  printf &#39;\n&#39; &amp;&amp;
+  export PUBLIC_API_KEY &amp;&amp;
+  bash scripts/expose.sh</code></pre>
+<p>From the same Mac terminal where you created the key, substitute your
+own Pod ID and send a completion over HTTPS.</p>
+<pre class="bash"><code>POD_ID=&#39;your-pod-id&#39;
+RUNPOD_BASE_URL=&quot;https://${POD_ID}-8080.proxy.runpod.net/v1&quot;
+curl -fsS &quot;$RUNPOD_BASE_URL/chat/completions&quot; \
+  -H &quot;Authorization: Bearer $PUBLIC_API_KEY&quot; \
+  -H &#39;Content-Type: application/json&#39; \
+  -d &#39;{&quot;model&quot;:&quot;Qwen/Qwen4-35B-A3B-FP8&quot;,&quot;messages&quot;:[{&quot;role&quot;:&quot;user&quot;,&quot;content&quot;:&quot;Explain KV cache in one sentence.&quot;}],&quot;max_tokens&quot;:128}&#39;</code></pre>
+<p>For tool calling, use <code>auto --agent</code> in the vLLM launch
+command. If the server is already running, stop it with
+<code>bash scripts/stop.sh</code> and rerun the same <code>nohup</code>
+block with <code>bash scripts/serve.sh auto --agent</code> in its launch
+line. Keep the gateway running. Check that the startup log includes
+<code>--tool-call-parser qwen4</code> and use the <a
+href="https://github.com/donvito/runpod-b300-qwen4-35b-a3b#6-connect-a-coding-agent-optional">localhost
+<code>ping</code> tool test</a> before connecting an agent.</p>
+<p><strong>Pi.</strong> After <a
+href="https://docs.pi.dev/latest/quickstart">installing Pi</a>, add this
+provider to <code>~/.pi/agent/models.json</code>. Replace
+<code>your-pod-id</code>, and set the client’s context window at or
+below the server’s effective cap. <a
+href="https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/models.md#configure-a-compatible-endpoint">Pi
+custom providers</a></p>
+<pre class="json"><code>{
+  &quot;providers&quot;: {
+    &quot;runpod&quot;: {
+      &quot;baseUrl&quot;: &quot;https://your-pod-id-8080.proxy.runpod.net/v1&quot;,
+      &quot;api&quot;: &quot;openai-completions&quot;,
+      &quot;apiKey&quot;: &quot;$PUBLIC_API_KEY&quot;,
+      &quot;models&quot;: [{
+        &quot;id&quot;: &quot;Qwen/Qwen4-35B-A3B-FP8&quot;,
+        &quot;name&quot;: &quot;Qwen4-35B-A3B FP8&quot;,
+        &quot;contextWindow&quot;: 65536,
+        &quot;maxTokens&quot;: 4096
+      }]
+    }
+  }
+}</code></pre>
+<p>From the Mac checkout, try a read-only task:</p>
+<pre class="bash"><code>pi --provider runpod --model Qwen/Qwen4-35B-A3B-FP8 \
+  --print --no-session --tools read --no-extensions --no-mcp \
+  &#39;Read README.md and summarize how this project starts.&#39;</code></pre>
+<p><strong>DeepSeek Harness Desktop.</strong> In <strong>Settings →
+Models → Add model provider</strong>, choose <strong>Custom model
+API</strong> and <strong>OpenAI Chat Completions</strong>. Enter the
+same <code>/v1</code> base URL, gateway key, and model ID. Select the
+model and try the same README summary prompt. <a
+href="https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/guide/providers.md#add-a-custom-model-api">DeepSeek
+Harness provider setup</a></p>
+<blockquote>
+<p><strong>Screenshot placeholder — coding-agent setup and
+test.</strong> Show a successful tool call in Pi or DeepSeek Harness.
+Mask the bearer key and private endpoint details.</p>
+</blockquote>
+<h3 id="6-export-the-results-and-stop-the-pod">6. Export the results and
+stop the Pod</h3>
+<p>The benchmark wrapper refreshes <code>results.json</code> and
+<code>results.html</code> after each set. Re-export whenever needed and
+copy the entire results directory so you retain the per-attempt JSON,
+startup logs, and <code>cost.csv</code> files.</p>
+<pre class="bash"><code>python3 scripts/export_report.py &quot;$RESULTS&quot;
+(cd &quot;$(dirname &quot;$RESULTS&quot;)&quot; &amp;&amp; runpodctl send &quot;$(basename &quot;$RESULTS&quot;)&quot;)</code></pre>
+<p>On your Mac, install the CLI with
+<code>brew install runpod/runpodctl/runpodctl</code> if needed. Run the
+<code>runpodctl receive</code> command printed in the Pod terminal from
+a private backup folder, then open <code>results.html</code> before
+releasing the GPU. <a
+href="https://github.com/runpod/runpodctl#file-transfer">Runpod file
+transfer</a></p>
+<p>After verifying the backup, stop the Pod to release the GPU. Keep the
+network volume if you want to reuse the weights and results. Volume
+storage continues to accrue charges. <a
+href="https://docs.runpod.io/pods/manage-pods#stop-a-pod">Stop a Runpod
+Pod</a></p>
+<h2 id="try-your-own-workload-on-a-b300">Try your own workload on a
+B300</h2>
+<p>For an interactive app, try a representative prompt and measure time
+to first token and p95 latency. For a batch job, test the concurrency
+you expect to use and track aggregate throughput. Record startup and GPU
+time alongside both so you can judge the cost of the full run.</p>
+<p>Thanks to the Runpod team for giving me access to one of their new
+B300s. They left it up to me to decide what to test and what to
+write.</p>
+<p>Runpod offers B300s on demand, and you can check availability in your
+region before deploying. <a href="https://www.runpod.io/b300">Runpod
+B300 Pods</a></p>
+<p><strong><a class="deploy-link" href="https://console.runpod.io/deploy">Deploy a B300 on
+Runpod</a></strong> and follow the <a
+href="#reproduce-the-run-on-runpod">walkthrough above</a>.</p>
+<p>New to Runpod? <a href="https://runpod.io?ref=8bqk5x4c">Create an
+account through my referral link</a> before deploying.</p>
+</article>
+</main>
+</body>
+</html>
