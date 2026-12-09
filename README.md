@@ -35,7 +35,7 @@ Follow steps 1–3 for inference inside the pod. After the first completion, cho
 | Step | Where | Commands |
 | --- | --- | --- |
 | 1. Clone and prepare | Mac or another machine with Buildx | Resolve the image digest before deploying. Run `python3 tests/preflight.py` here or in step 2. |
-| 2. Stage and start | B300 server terminal | `bash scripts/preload.sh`, then [start vLLM with `nohup`](#2-start-vllm) |
+| 2. Set up, stage, and start | B300 server terminal | [Set up the Pod](#set-up-or-restore-the-pod), preload if needed, then start vLLM with `nohup` |
 | 3. Test inference | B300 client terminal | Run the [sample curl request](#3-test-inference). |
 | 4. Benchmark (optional) | B300 client terminal | `bash scripts/run_benchmarks.sh baseline` |
 | 5. Connect over HTTPS (optional) | B300 gateway terminal, then Mac | `bash scripts/expose.sh`, then the external curl request |
@@ -102,11 +102,22 @@ In Runpod Console, go to **Storage → New Network Volume** and create a **250 G
 
 In Runpod Console, create a custom NVIDIA GPU template, then go to **Pods → Deploy** and select that template, the network volume, and one B300. Confirm the rate and deploy. Open **Connect → Web Terminal**. [Full template settings](docs/runpod-setup.md#3-create-the-b300-pod)
 
-If you need to clone the repo, install Git in the Pod’s Web Terminal. The vLLM image may not include it.
+#### Set up or restore the Pod
+
+Run this on a fresh Pod or after starting a stopped Pod with the same network volume. It installs Git, Caddy, the Hugging Face CLI, PyArrow, and `runpodctl` if missing. Staging, benchmarking, and external access are separate steps you can use as needed.
 
 ```bash
-command -v git >/dev/null || { apt-get update && apt-get install -y git; }
+repo_dir=/workspace/runpod-b300-qwen4-35b-a3b
+if [ -f "$repo_dir/scripts/setup_pod.sh" ]; then
+  bash "$repo_dir/scripts/setup_pod.sh"
+else
+  bootstrap=$(mktemp) &&
+    curl -fsSL https://raw.githubusercontent.com/donvito/runpod-b300-qwen4-35b-a3b/main/scripts/setup_pod.sh -o "$bootstrap" &&
+    bash "$bootstrap"
+fi && cd "$repo_dir"
 ```
+
+Setup clones the repo if needed and creates `.env` from `.env.example` if it’s missing. An existing checkout, `.env`, and the model cache on `/workspace` are reused. To update an existing Git checkout after setup, run `git pull --ff-only`.
 
 <details>
 <summary>Only if the checkout directory exists and is missing .env.example</summary>
@@ -121,16 +132,6 @@ findmnt --mountpoint /workspace &&
 
 </details>
 
-Open or clone the checkout on the mounted volume.
-
-```bash
-repo_dir=/workspace/runpod-b300-qwen4-35b-a3b
-findmnt --mountpoint /workspace &&
-  { [ -f "$repo_dir/.env.example" ] || git clone https://github.com/donvito/runpod-b300-qwen4-35b-a3b.git "$repo_dir"; } &&
-  cd "$repo_dir" &&
-  { [ -f .env ] || cp .env.example .env; }
-```
-
 If you deferred preflight to the B300 pod, run `python3 tests/preflight.py` here before downloading the weights.
 
 Set `IMAGE_DIGEST` in `.env` to the digest you deployed, including `sha256:`. If you’ll benchmark, check `GPU_RATE_USD_PER_HOUR` in `.env` against the GPU rate shown in Runpod. A fresh copy from `.env.example` already has `9.29` USD/hour. Update it if your rate differs.
@@ -140,9 +141,7 @@ If you skipped CPU staging, download and verify the weights in this terminal:
 ```bash
 (
   set -e
-  python3 -m venv .venv
   . .venv/bin/activate
-  python3 -m pip install -U huggingface_hub
   set -a
   . ./.env
   set +a
@@ -232,7 +231,7 @@ If you’re running both, finish SPEED-Bench before switching to `auto`. If you 
 | Inside the pod | `http://127.0.0.1:8000/v1` | Pod-local access |
 | Mac or other external client | `https://<pod-id>-8080.proxy.runpod.net/v1` | Bearer key via the [optional HTTPS gateway](docs/serve.md#expose-inference-over-https) |
 
-In Runpod, expose HTTP port `8080` for the gateway and keep vLLM’s port private. Generate a key with `openssl rand -hex 32` and follow the [gateway setup](docs/serve.md#expose-inference-over-https) to install Caddy and run `bash scripts/expose.sh` in a separate pod terminal.
+In Runpod, expose HTTP port `8080` for the gateway and keep vLLM’s port private. Generate a key with `openssl rand -hex 32` and follow the [gateway setup](docs/serve.md#expose-inference-over-https) to run `bash scripts/expose.sh` in a separate Pod terminal. Pod setup already installs Caddy.
 
 Use model ID `Qwen/Qwen4-35B-A3B-FP8`. Run this on your Mac with the same gateway key:
 
@@ -309,6 +308,8 @@ Restart vLLM without `--agent` before recording baseline benchmarks.
 
 Back up any reports you want to keep. Stop or terminate the pod in Runpod Console to end GPU billing. The network volume stays available and is billed separately. [Back up results](docs/results.md#back-up-before-teardown)
 
+When you resume, attach the same volume and [run Pod setup](#set-up-or-restore-the-pod) to restore tools on the fresh container disk.
+
 ---
 
 ## Architecture
@@ -358,6 +359,7 @@ docker run --gpus all \
 
 | Script | Use |
 | --- | --- |
+| [`setup_pod.sh`](scripts/setup_pod.sh) | Install Pod tools and prepare or reuse the checkout on `/workspace`. |
 | [`preload.sh`](scripts/preload.sh) | Download and verify the pinned FP8 checkpoint. |
 | [`serve.sh`](scripts/serve.sh) | Start vLLM on one B300 with a 65,536-token cap or `auto`. Add `--agent` for tool calling. |
 | [`expose.sh`](scripts/expose.sh) | Start the optional authenticated [HTTPS gateway](docs/serve.md#expose-inference-over-https). |

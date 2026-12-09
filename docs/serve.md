@@ -60,14 +60,13 @@ Use Runpod’s HTTP proxy on port `8080` for the gateway and keep vLLM on pod-lo
 
 1. In the pod or template settings, set **Expose HTTP Ports** to `8080`. Keep `8000` out of the exposed ports.
 2. On your Mac, generate a key with `openssl rand -hex 32` and save it privately.
-3. With vLLM running, open a second terminal in the pod and start the gateway. Use the same `PORT` as vLLM if you changed it.
+3. With vLLM running, open a second terminal in the Pod and start the gateway. [Pod setup](../README.md#set-up-or-restore-the-pod) installs Caddy. Use the same `PORT` as vLLM if you changed it.
 
 ```bash
 cd /workspace/runpod-b300-qwen4-35b-a3b
 set -a
 . ./.env
 set +a
-apt-get update && apt-get install -y caddy
 printf 'Paste the public API key: '
 read -rs PUBLIC_API_KEY
 printf '\n'

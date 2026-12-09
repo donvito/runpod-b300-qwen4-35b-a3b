@@ -58,19 +58,27 @@ For the optional reference check, [prepare the SPEED-Bench sample](optional-benc
 
 ## Stage directly on the B300
 
-In the B300 Web Terminal, verify the volume is mounted before copying files. If you have the intended Git revision on GitHub, clone it onto the volume. Otherwise, use the SSH copy commands above with the B300’s exposed TCP SSH details if its container runs an SSH server.
+In the B300 Web Terminal, [run Pod setup](../README.md#set-up-or-restore-the-pod) to install the tools and prepare the checkout on the mounted volume. If a partial checkout already occupies the destination, [back it up](runpod-setup.md#recover-a-partial-checkout) first. For unpublished files, use the SSH copy commands above if the B300 supports exposed TCP SSH.
 
-Before cloning, follow the [Git install step](../README.md#2-start-vllm) if the Pod is missing Git. If a partial checkout already occupies the destination, [back it up](runpod-setup.md#recover-a-partial-checkout) first.
+To use a specific reviewed commit from GitHub, run this after setup.
 
 ```bash
 REPO_REV='REPLACE_WITH_REVIEWED_REPO_COMMIT'
-findmnt --mountpoint /workspace &&
-  git clone https://github.com/donvito/runpod-b300-qwen4-35b-a3b.git /workspace/runpod-b300-qwen4-35b-a3b &&
-  cd /workspace/runpod-b300-qwen4-35b-a3b &&
-  git checkout --detach "$REPO_REV" &&
-  cp .env.example .env
+cd /workspace/runpod-b300-qwen4-35b-a3b &&
+  git fetch origin &&
+  git checkout --detach "$REPO_REV"
 ```
 
-For a cloned checkout, fill in `.env` with the deployed `IMAGE_DIGEST`, reviewed `MODEL_REV`, and live `GPU_RATE_USD_PER_HOUR` from [Mac configuration](#configure-on-your-mac). Run the same [download and verification commands](#download-and-verify-on-the-staging-pod) in the B300 terminal. Record B300 preload time separately from model load-to-ready time and include both in the B300 billed runtime.
+In the checkout, fill in `.env` with the deployed `IMAGE_DIGEST`, reviewed `MODEL_REV`, and live `GPU_RATE_USD_PER_HOUR` from [Mac configuration](#configure-on-your-mac). Use the venv created by Pod setup to preload and verify the weights.
+
+```bash
+. ./.venv/bin/activate
+set -a
+. ./.env
+set +a
+bash scripts/preload.sh
+```
+
+Record B300 preload time separately from model load-to-ready time and include both in the B300 billed runtime.
 
 [Back to launch steps](../README.md#2-start-vllm)

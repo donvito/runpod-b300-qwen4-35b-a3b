@@ -43,7 +43,7 @@ In **Pods → Deploy → Workload → Create new**, enter these template setting
 Under **GPU Compatibility**, make sure **B300** is in **Compatible GPUs**. If it’s on the right under **Incompatible GPUs**, click its left arrow. Click **Create** to save the template. [Runpod template settings](https://docs.runpod.io/pods/templates/manage-templates#template-configuration-options)
 
 1. In **Pods → Deploy**, select the saved template and **1× NVIDIA B300**. Confirm `qwen4-b300` is selected as the network volume, or select it here if the template form didn’t offer it. Check the live rate and budget for staging and storage. Staging on the B300 uses GPU time for the download and verification. [Runpod pod deployment](https://docs.runpod.io/pods/manage-pods#deploy-a-pod)
-2. Open **Connect → Web Terminal** and run the checks below. If you skipped separate staging, follow [Stage directly on the B300](staging.md#stage-directly-on-the-b300). Once preload verification succeeds, [start vLLM](../README.md#2-start-vllm).
+2. Open **Connect → Web Terminal**, run the checks below, then [run Pod setup](../README.md#set-up-or-restore-the-pod). Use the same setup step after starting a stopped Pod to restore tools on the container disk.
 
 ```bash
 nvidia-smi -L
@@ -51,6 +51,8 @@ findmnt --mountpoint /workspace
 ```
 
 The weights live under `/workspace/hf` on the network volume. After the first vLLM startup, run `df -h / /workspace` to check free space on the container disk and network volume. The 30 GB setting is a starting point. Peak usage still needs to be measured on the B300.
+
+If you skipped separate staging, follow [Stage directly on the B300](staging.md#stage-directly-on-the-b300). Once preload verification succeeds, [start vLLM](../README.md#2-start-vllm).
 
 ### Recover a partial checkout
 
@@ -62,4 +64,4 @@ findmnt --mountpoint /workspace &&
   mv runpod-b300-qwen4-35b-a3b "runpod-b300-qwen4-35b-a3b-staged-$(date -u +%Y%m%dT%H%M%SZ)"
 ```
 
-Resume with the Git install and clone commands in [Start vLLM](../README.md#2-start-vllm).
+Resume with [Pod setup](../README.md#set-up-or-restore-the-pod) to clone the repo.

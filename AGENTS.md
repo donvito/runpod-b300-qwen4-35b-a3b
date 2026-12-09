@@ -8,6 +8,7 @@ This repo serves and benchmarks `Qwen/Qwen4-35B-A3B-FP8` on **one NVIDIA B300** 
 - In Runpod Console, use **Storage → New Network Volume** to create a **250 GB Standard** volume in the B300’s data center. In **Pods → Deploy**, select that volume during pod creation and mount it at `/workspace`. Stage on a CPU pod when available, or use the B300 directly. [Runpod network volumes](https://docs.runpod.io/storage/network-volumes#network-volumes-for-pods)
 - Before deploying the B300, use a machine with Docker CLI, Buildx, and Docker Hub access to resolve the `linux/amd64` digest of `vllm/vllm-openai:qwen4` with `docker buildx imagetools inspect vllm/vllm-openai:qwen4`. Use `vllm/vllm-openai@sha256:<digest>` for the B300 pod image.
 - For a custom NVIDIA GPU template, paste `{"entrypoint":["/bin/bash","-lc"],"cmd":["exec sleep infinity"]}` into **Container Start Command**. Use the Web Terminal for serving and benchmarking.
+- On a fresh or restarted Pod, follow [Pod setup](README.md#set-up-or-restore-the-pod) to install the tools and reuse the checkout on `/workspace`.
 
 ## Configure and stage
 
