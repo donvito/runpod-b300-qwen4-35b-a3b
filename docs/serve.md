@@ -30,6 +30,16 @@ tail -F "$log"
 
 Wait for `OpenAI server is ready to accept requests`. Ctrl-C exits `tail` while vLLM keeps running. If you reconnect, check `/health` before starting another copy.
 
+### Measure startup time
+
+Run this from the checkout after the latest `auto` launch reports ready. The script prints and saves the elapsed time in a `timing-*.txt` file beside the startup log.
+
+```bash
+python3 scripts/startup_time.py
+```
+
+Use `--cap 65536` to select the latest baseline startup or `--log` to select an exact log. For a comparison, pass `--compare-log` with the earlier startup log or `--compare-seconds` with its elapsed time. Keep both launch conditions comparable when interpreting the difference.
+
 ### Restart or change the context cap
 
 In the Pod terminal, stop the current vLLM server before running the launch block again.

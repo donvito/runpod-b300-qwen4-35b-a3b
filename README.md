@@ -177,6 +177,8 @@ tail -F "$log"
 
 `tail -F` shows startup logs live. Wait for `OpenAI server is ready to accept requests`. Ctrl-C exits the log view while vLLM keeps running. With `auto`, check the effective cap in the startup log or `/v1/models`. To change the cap later, run `bash scripts/stop.sh`, then relaunch vLLM while keeping the Pod running. [Restart instructions](docs/serve.md#restart-or-change-the-context-cap)
 
+Run `python3 scripts/startup_time.py` after an `auto` launch to save its startup time. [Compare startup times](docs/serve.md#measure-startup-time)
+
 <details>
 <summary>Optional foreground launch</summary>
 
@@ -365,6 +367,7 @@ docker run --gpus all \
 | [`preload.sh`](scripts/preload.sh) | Download and verify the pinned FP8 checkpoint. |
 | [`serve.sh`](scripts/serve.sh) | Start vLLM on one B300 with `auto` by default. Use `65536` for baseline benchmarks and `--agent` for tool calling. |
 | [`stop.sh`](scripts/stop.sh) | Send SIGTERM to vLLM and wait for it to stop while the Pod stays running. |
+| [`startup_time.py`](scripts/startup_time.py) | Measure launch-to-ready time from a saved vLLM startup log. |
 | [`expose.sh`](scripts/expose.sh) | Start the optional authenticated [HTTPS gateway](docs/serve.md#expose-inference-over-https). |
 | [`smoke.sh`](scripts/smoke.sh) | Check the API with a short completion and a 32,768-token prompt. |
 | [`bench.sh`](scripts/bench.sh) | Run the baseline, SPEED-Bench, or context probes. Use `--help` for options. |
