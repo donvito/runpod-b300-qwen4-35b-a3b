@@ -4,25 +4,27 @@ Use the same Pod and `.env` as the [baseline](../README.md#4-run-the-benchmark-o
 
 ## SPEED-Bench
 
-Prepare a sample on the staging pod with `.venv` active. [Dataset terms](https://huggingface.co/datasets/nvidia/SPEED-Bench)
+Run on the B300 with the current vLLM server at either `auto` or `65536`:
+
+```bash
+bash scripts/run_benchmarks.sh speed
+```
+
+The wrapper uses the tools installed by `scripts/setup_pod.sh` to download the pinned dataset and save a 12-prompt coding sample to `data/speed-coding.jsonl` on first use. Later runs reuse that file. [Dataset terms](https://huggingface.co/datasets/nvidia/SPEED-Bench)
+
+To build a different sample, activate `.venv` and choose a new JSONL filename.
 
 ```bash
 python -m pip install pyarrow
 SPEED_REV=fa4e669bee2a4393c56aa8ed05a7c667897f9590
 SPEED_PARQUET=$(hf download nvidia/SPEED-Bench qualitative/test-00000-of-00001.parquet --repo-type dataset --revision "$SPEED_REV" --quiet)
 python scripts/prepare_speed.py "$SPEED_PARQUET" --list-categories
-python scripts/prepare_speed.py "$SPEED_PARQUET" data/speed-coding.jsonl --category coding --num-prompts 12
+python scripts/prepare_speed.py "$SPEED_PARQUET" data/speed-writing.jsonl --category writing --num-prompts 12
 ```
 
 A category is the type of prompt. This revision has enough usable prompts in `coding`, `writing`, `qa` (question answering), `rag`, and `multilingual`. Use `--list-categories` to see usable counts. Set `--num-prompts` to 4–16 (default 8). Omit `--category` to allow any category, and use a new JSONL filename for each sample.
 
-Run on the B300 with the current vLLM server, at either `auto` or `65536`:
-
-```bash
-bash scripts/run_benchmarks.sh speed
-```
-
-This uses `data/speed-coding.jsonl` at concurrency 1 and 4. Pass `--speed-file` for a different sample from the pinned revision. Keep the same context cap when comparing repeats. Report `results/speed/` separately as a reference check. The second concurrency case can reuse cached prefixes.
+Use `bash scripts/run_benchmarks.sh speed --speed-file data/speed-writing.jsonl` to benchmark that sample. The wrapper runs at concurrency 1 and 4. Keep the same context cap when comparing repeats. Report `results/speed/` separately as a reference check. The second concurrency case can reuse cached prefixes.
 
 ## FP8 context ceiling
 

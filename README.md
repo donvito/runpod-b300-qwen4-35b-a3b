@@ -223,7 +223,7 @@ The script reads `.env`, runs smoke checks and warmups, and writes `results.html
 
 | Optional set | Command | Server cap |
 | --- | --- | --- |
-| SPEED-Bench with a prepared sample | `bash scripts/run_benchmarks.sh speed` | Keep the current `auto` or `65536` server |
+| SPEED-Bench (prepares the default sample on first use) | `bash scripts/run_benchmarks.sh speed` | Keep the current `auto` or `65536` server |
 | Long-context probes | `bash scripts/run_benchmarks.sh context` | Start with `auto` |
 
 To run SPEED-Bench and long-context probes in one vLLM session, start with `auto` and run both sets back to back. Keep the same cap when comparing SPEED-Bench repeats. [Optional benchmark setup](docs/optional-benchmarks.md)

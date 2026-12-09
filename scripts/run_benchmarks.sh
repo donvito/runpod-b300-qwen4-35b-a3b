@@ -6,8 +6,9 @@ usage() {
 Usage: bash scripts/run_benchmarks.sh [baseline|speed|context] [bench options]
 
   baseline  Run smoke checks and the full baseline matrix (default).
-  speed     Run the prepared sample at concurrency 1 and 4 on auto or 65536.
-            Default sample: data/speed-coding.jsonl. Override with --speed-file.
+  speed     Run at concurrency 1 and 4 on auto or 65536.
+            Downloads and prepares data/speed-coding.jsonl if missing.
+            Use --speed-file to supply a different sample.
   context   Run 128K, 256K, and near-1M probes on a server started with auto.
             Reads max_model_len from /v1/models. Use --cap if it is absent.
 
@@ -49,9 +50,37 @@ defaults=()
 case "$mode" in
   speed)
     profiles=(65536 auto)
-    defaults=(--speed-file "$scripts_dir/../data/speed-coding.jsonl"
-      --speed-revision fa4e669bee2a4393c56aa8ed05a7c667897f9590
+    speed_file="$scripts_dir/../data/speed-coding.jsonl"
+    speed_revision=fa4e669bee2a4393c56aa8ed05a7c667897f9590
+    defaults=(--speed-file "$speed_file" --speed-revision "$speed_revision"
       --speed-license nvidia-evaluation-dataset-license)
+    use_default_sample=true
+    for option in "$@"; do
+      case "$option" in
+        --speed-file|--speed-file=*) use_default_sample=false; break ;;
+      esac
+    done
+    if [[ $use_default_sample == true && ! -s $speed_file ]]; then
+      (
+        venv_bin="$scripts_dir/../.venv/bin"
+        if [[ ! -x $venv_bin/hf || ! -x $venv_bin/python ]] ||
+            ! "$venv_bin/python" -c 'import pyarrow.parquet' >/dev/null 2>&1; then
+          echo 'Run bash scripts/setup_pod.sh to install the SPEED-Bench tools.' >&2
+          exit 2
+        fi
+        echo 'Preparing the default SPEED-Bench coding sample from Hugging Face.'
+        parquet=$("$venv_bin/hf" download nvidia/SPEED-Bench \
+          qualitative/test-00000-of-00001.parquet --repo-type dataset \
+          --revision "$speed_revision" --quiet)
+        data_dir=$(dirname -- "$speed_file")
+        mkdir -p -- "$data_dir"
+        staging_dir=$(mktemp -d "$data_dir/.speed.XXXXXX")
+        trap 'rm -rf -- "$staging_dir"' EXIT
+        "$venv_bin/python" "$scripts_dir/prepare_speed.py" "$parquet" \
+          "$staging_dir/sample.jsonl" --category coding --num-prompts 12
+        mv -f -- "$staging_dir/sample.jsonl" "$speed_file"
+      )
+    fi
     ;;
   context)
     profiles=(auto)
