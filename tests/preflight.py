@@ -75,6 +75,7 @@ with tempfile.TemporaryDirectory(prefix="b300-preflight-") as tmp:
     selected = read_csv(directory / "summary.csv")[len(summary):]
     assert [row["phase"] for row in selected] == ["tiny", "warmup", "baseline", "baseline"]
     assert all(row["input_target"] == "32768" and row["concurrency"] == "4" for row in selected[1:])
+    run("context", 2, "--cap", "131072", "--context-requests", "0")
     run("context", 0, "--cap", "131072", "--context-size", "128k")
     context_dir = Path(tmp) / "context"
     context_summary, = context_dir.glob("context-summary-*.json")
@@ -153,4 +154,45 @@ with tempfile.TemporaryDirectory(prefix="b300-smoke-") as tmp:
     failure = json.loads((directory / (summary[3]["run_id"] + ".json")).read_text())
     assert failure["error"] == "Server token usage differed from the requested budget"
 
-print("PASS: smoke checks, JSON and HTML export, case selection, context headroom skip, shell syntax, tiny and full matrix, required rate, success, subprocess failure, partial result, and cost linkage")
+with tempfile.TemporaryDirectory(prefix="b300-context-") as tmp:
+    argv = ["runner.py", "context", "--cap", "1048576", "--context-requests", "2", "--seed", "42"]
+    with patch.dict(os.environ, MODEL="Qwen/Qwen4-35B-A3B-FP8", MODEL_REV="a" * 40, PORT="8000",
+                    GPU_RATE_USD_PER_HOUR="3.60", RESULTS=tmp), patch.object(sys, "argv", argv):
+        main = runpy.run_path(str(ROOT / "scripts/runner.py"))["main"]
+
+        def context_fixture(length, seed, output):
+            if seed == 43:
+                raise OSError("synthetic request failure")
+            return {"completed": 1, "input_lens": [length], "total_output_tokens": output}
+
+        with patch.dict(main.__globals__, context=context_fixture), patch("signal.signal"):
+            assert main() == 1
+
+    directory = Path(tmp) / "context"
+    summary = read_csv(directory / "summary.csv")
+    cost = read_csv(directory / "cost.csv")
+    assert [row["input_target"] for row in summary] == ["131072"] * 2 + ["262144"] * 2 + ["1047296"] * 2
+    assert all(row["concurrency"] == "1" and row["requested"] == "1" for row in summary)
+    assert [row["pass"] for row in summary] == ["1", "2"] * 3
+    assert [row["seed"] for row in summary] == [str(seed) for seed in range(42, 48)]
+    assert [row["exit_code"] for row in cost] == ["0", "1", "0", "0", "0", "0"]
+    assert [row["run_id"] for row in summary] == [row["run_id"] for row in cost]
+    context_summary, = directory.glob("context-summary-*.json")
+    result = json.loads(context_summary.read_text())
+    assert result["largest_successful_input"] == 1047296 and result["requests_per_size"] == 2
+
+with tempfile.TemporaryDirectory(prefix="b300-context-wrapper-") as tmp:
+    scripts = Path(tmp) / "scripts"
+    scripts.mkdir()
+    for name in ("run_benchmarks.sh", "config.sh", "bench.sh", "runner.py", "export_report.py"):
+        (scripts / name).write_bytes((ROOT / "scripts" / name).read_bytes())
+    for count, options in ((5, ()), (1, ("--context-requests", "1"))):
+        results = Path(tmp) / f"results-{count}"
+        env = dict(os.environ, RESULTS=str(results), GPU_RATE_USD_PER_HOUR="3.60", MODEL_REV="a" * 40)
+        run = subprocess.run(["/bin/bash", str(scripts / "run_benchmarks.sh"), "context", "--cap", "65537",
+                              *options], env=env, capture_output=True, text=True)
+        assert run.returncode == 0, (run.stdout, run.stderr)
+        report = json.loads((results / "results.json").read_text())
+        assert report["context_summaries"][0]["requests_per_size"] == count
+
+print("PASS: smoke checks, JSON and HTML export, case selection, context headroom and repeats, shell syntax, tiny and full matrix, required rate, success, subprocess failure, partial result, and cost linkage")

@@ -94,6 +94,13 @@
     margin: 1rem 0 1.35rem;
     overflow-x: auto;
   }
+  article img {
+    display: block;
+    height: auto;
+    max-width: 100%;
+    border-radius: .55rem;
+    margin: 1.2rem 0 1.5rem;
+  }
   table {
     border-collapse: collapse;
     font-size: .88rem;
@@ -281,23 +288,112 @@ rose from <strong>146–155 ms</strong> with 8K inputs to <strong>524–531
 ms</strong> with 32K inputs at p95. Once text started appearing, the
 typical pace was about the same at <strong>1.4–1.5 ms</strong> per
 generated token.</p>
-<blockquote>
-<p><strong>Screenshot placeholder — benchmark report.</strong> Show the
-eight baseline rows and highlight the 32K latency difference between
-concurrency 1 and 4.</p>
-</blockquote>
+<p><img src="images/benchmark-baseline.png"
+alt="Qwen4-35B-A3B-FP8 synthetic baseline results for 8K and 32K inputs at concurrency 1 and 4." /></p>
+<h3 id="speed-bench-coding-prompts">SPEED-Bench coding prompts</h3>
+<p>I also ran the 12-prompt coding sample from SPEED-Bench once at
+concurrency 1 and once at concurrency 4. The server generated
+<strong>404 tokens/sec</strong> with one request and <strong>1,034
+tokens/sec</strong> with four requests. With four requests, p95 time to
+first token rose from <strong>151 ms to 260 ms</strong>, and p95
+end-to-end time rose from <strong>813 ms to 1,144 ms</strong>. In plain
+terms, the B300 produced more total text while each request waited a
+little longer. This is a small reference run with 12 prompts, so treat
+it as an example of this setup rather than a general score. The first
+attempt failed because the container was missing pandas. After
+installing it, both runs completed with no request errors.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Article table">
+<table>
+<thead>
+<tr>
+<th>SPEED-Bench run</th>
+<th style="text-align: right;">Concurrency</th>
+<th style="text-align: right;">Prompts completed</th>
+<th style="text-align: right;">Input length</th>
+<th style="text-align: right;">Output tokens/sec</th>
+<th style="text-align: right;">TTFT p50 / p95 (ms)</th>
+<th style="text-align: right;">E2E p50 / p95 (ms)</th>
+<th style="text-align: right;">Estimated GPU cost</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>One request</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">12 / 12</td>
+<td style="text-align: right;">72–319 tokens</td>
+<td style="text-align: right;">404.10</td>
+<td style="text-align: right;">69.61 / 150.82</td>
+<td style="text-align: right;">620.45 / 812.79</td>
+<td style="text-align: right;">$0.065</td>
+</tr>
+<tr>
+<td>Four requests</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">12 / 12</td>
+<td style="text-align: right;">72–319 tokens</td>
+<td style="text-align: right;">1,034.03</td>
+<td style="text-align: right;">103.50 / 260.18</td>
+<td style="text-align: right;">874.28 / 1,143.76</td>
+<td style="text-align: right;">$0.054</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The cost figures are estimated from GPU time for each run. They cover
+short runs with only 12 prompts, so they are not a per-request price
+quote.</p>
 <h3 id="one-request-handled-just-over-a-million-input-tokens">One
 request handled just over a million input tokens</h3>
-<p>In a separate run with the context limit set to <code>auto</code> and
-tool calling enabled, the server accepted <strong>1,047,296 input
-tokens</strong> and returned 256 output tokens. I used generated test
-input and left 1,024 extra tokens of room. I'd run this several times to
-see how much the response time varies, then try a real document and ask
-questions about details in it.</p>
-<blockquote>
-<p><strong>Screenshot placeholder — long-context result.</strong> Show
-the largest successful input and the server’s effective cap.</p>
-</blockquote>
+<p>In separate tests with the context limit set to <code>auto</code> and
+tool calling enabled, the server accepted prompts of
+<strong>131,072</strong>, <strong>262,144</strong>, and
+<strong>1,047,296 input tokens</strong>, returning 256 output tokens
+each time. I used generated test input and left 1,024 extra tokens of
+room. Each size was tested once, so these are examples from this run,
+not repeated latency measurements.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Article table">
+<table>
+<thead>
+<tr>
+<th style="text-align: right;">Input tokens</th>
+<th style="text-align: right;">Output tokens/sec</th>
+<th style="text-align: right;">Time to first token</th>
+<th style="text-align: right;">End-to-end time</th>
+<th style="text-align: right;">Estimated GPU cost</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">131,072</td>
+<td style="text-align: right;">90.24</td>
+<td style="text-align: right;">2.39 s</td>
+<td style="text-align: right;">2.84 s</td>
+<td style="text-align: right;">$0.0076</td>
+</tr>
+<tr>
+<td style="text-align: right;">262,144</td>
+<td style="text-align: right;">68.16</td>
+<td style="text-align: right;">3.20 s</td>
+<td style="text-align: right;">3.76 s</td>
+<td style="text-align: right;">$0.0098</td>
+</tr>
+<tr>
+<td style="text-align: right;">1,047,296</td>
+<td style="text-align: right;">16.40</td>
+<td style="text-align: right;">15.18 s</td>
+<td style="text-align: right;">15.61 s</td>
+<td style="text-align: right;">$0.0407</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The largest run shows the server could accept a very long input. It
+doesn’t check whether the model can accurately find details in a real
+document. I’d test that separately with a document and questions about
+specific details.</p>
+<p><img src="images/long-context-result.png"
+alt="Qwen4-35B-A3B-FP8 accepted 1,047,296 input tokens in the Runpod B300 context test." /></p>
 <h2 id="startup-time-and-gpu-cost">Startup time and GPU cost</h2>
 <p>My first vLLM launch hit the <strong>600-second readiness
 timeout</strong> with checkpoint shards still loading from the network

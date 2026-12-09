@@ -10,6 +10,7 @@ Usage: bash scripts/run_benchmarks.sh [baseline|speed|context] [bench options]
             Downloads and prepares data/speed-coding.jsonl if missing.
             Use --speed-file to supply a different sample.
   context   Run 128K, 256K, and near-1M probes on a server started with auto.
+            Runs 5 sequential requests per size. Override with --context-requests N.
             Reads max_model_len from /v1/models. Use --cap if it is absent.
 
 Exports results.json and results.html after each set, including recorded failures.
@@ -84,6 +85,7 @@ case "$mode" in
     ;;
   context)
     profiles=(auto)
+    defaults=(--context-requests 5)
     has_cap=false
     for option in "$@"; do
       case "$option" in
@@ -108,7 +110,7 @@ for entry in json.load(sys.stdin)["data"]:
         echo 'The server did not report max_model_len. Pass --cap from the startup log.' >&2
         exit 2
       fi
-      defaults=(--cap "$cap")
+      defaults+=(--cap "$cap")
     fi
     ;;
 esac

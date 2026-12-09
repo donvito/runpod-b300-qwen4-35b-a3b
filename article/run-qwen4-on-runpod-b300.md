@@ -37,13 +37,32 @@ With four requests running at once, the server generated **2.17×** as much text
 
 Sending one request at a time, the wait for text to start appearing rose from **146–155 ms** with 8K inputs to **524–531 ms** with 32K inputs at p95. Once text started appearing, the typical pace was about the same at **1.4–1.5 ms** per generated token.
 
-> **Screenshot placeholder — benchmark report.** Show the eight baseline rows and highlight the 32K latency difference between concurrency 1 and 4.
+![Qwen4-35B-A3B-FP8 synthetic baseline results for 8K and 32K inputs at concurrency 1 and 4.](images/benchmark-baseline.png)
+
+### SPEED-Bench coding prompts
+
+I also ran the 12-prompt coding sample from SPEED-Bench once at concurrency 1 and once at concurrency 4. The server generated **404 tokens/sec** with one request and **1,034 tokens/sec** with four requests. With four requests, p95 time to first token rose from **151 ms to 260 ms**, and p95 end-to-end time rose from **813 ms to 1,144 ms**. In plain terms, the B300 produced more total text while each request waited a little longer. This is a small reference run with 12 prompts, so treat it as an example of this setup rather than a general score. The first attempt failed because the container was missing pandas. After installing it, both runs completed with no request errors.
+
+| SPEED-Bench run | Concurrency | Prompts completed | Input length | Output tokens/sec | TTFT p50 / p95 (ms) | E2E p50 / p95 (ms) | Estimated GPU cost |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| One request | 1 | 12 / 12 | 72–319 tokens | 404.10 | 69.61 / 150.82 | 620.45 / 812.79 | $0.065 |
+| Four requests | 4 | 12 / 12 | 72–319 tokens | 1,034.03 | 103.50 / 260.18 | 874.28 / 1,143.76 | $0.054 |
+
+The cost figures are estimated from GPU time for each run. They cover short runs with only 12 prompts, so they are not a per-request price quote.
 
 ### One request handled just over a million input tokens
 
-In a separate run with the context limit set to `auto` and tool calling enabled, the server accepted **1,047,296 input tokens** and returned 256 output tokens. I used generated test input and left 1,024 extra tokens of room. I'd run this several times to see how much the response time varies, then try a real document and ask questions about details in it.
+In separate tests with the context limit set to `auto` and tool calling enabled, the server accepted prompts of **131,072**, **262,144**, and **1,047,296 input tokens**, returning 256 output tokens each time. I used generated test input and left 1,024 extra tokens of room. Each size was tested once, so these are examples from this run, not repeated latency measurements.
 
-> **Screenshot placeholder — long-context result.** Show the largest successful input and the server’s effective cap.
+| Input tokens | Output tokens/sec | Time to first token | End-to-end time | Estimated GPU cost |
+| ---: | ---: | ---: | ---: | ---: |
+| 131,072 | 90.24 | 2.39 s | 2.84 s | $0.0076 |
+| 262,144 | 68.16 | 3.20 s | 3.76 s | $0.0098 |
+| 1,047,296 | 16.40 | 15.18 s | 15.61 s | $0.0407 |
+
+The largest run shows the server could accept a very long input. It doesn’t check whether the model can accurately find details in a real document. I’d test that separately with a document and questions about specific details.
+
+![Qwen4-35B-A3B-FP8 accepted 1,047,296 input tokens in the Runpod B300 context test.](images/long-context-result.png)
 
 ## Startup time and GPU cost
 

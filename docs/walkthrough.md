@@ -115,7 +115,7 @@ curl -fsS "http://127.0.0.1:$PORT/v1/models"
 read -r -p 'Effective server cap in tokens: ' EFFECTIVE_CAP
 ```
 
-Each command sends one completion at concurrency 1 if the cap leaves room for 256 output tokens and 1,024 extra tokens. Near 1M adapts to the effective cap and skips if fewer than 983,040 input tokens fit.
+Each command defaults to one completion at concurrency 1. Add `--context-requests 5` for five sequential requests at the selected size. The cap must leave room for 256 output tokens and 1,024 extra tokens. Near 1M adapts to the effective cap and skips if fewer than 983,040 input tokens fit.
 
 ### 128K input
 

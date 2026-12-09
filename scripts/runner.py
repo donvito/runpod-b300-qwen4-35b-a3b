@@ -185,7 +185,7 @@ class Runner:
             "speed_dataset": speed, "start_utc": utc_now(), "gpu_usd_hr": str(self.rate),
             "state": "started",
         }
-        self.seed += 1
+        self.seed = (self.seed + 1) % 2**31
         action = phase in {"smoke", "context"}
         command = None if action else bench_command(raw_path, record, self.args.speed_file)
         record["command"] = command
@@ -291,6 +291,7 @@ class Runner:
         skipped = []
         near_million = min(self.args.cap, 1048576) - OUTPUT - HEADROOM
         sizes = (self.args.context_size,) if self.args.context_size else CONTEXT_SIZES
+        requests_per_size = self.args.context_requests or 1
         for size in sizes:
             label, length = CONTEXT_SIZES[size]
             if length is None:
@@ -299,13 +300,17 @@ class Runner:
                 print(f"Skipping {label}: cap {self.args.cap} leaves insufficient headroom.", flush=True)
                 skipped.append({"case": label, "reason": "effective cap leaves insufficient headroom"})
                 continue
-            attempt_status = self.attempt("context", length, 1, 1, OUTPUT)
-            if attempt_status >= 128 or attempt_status == 124:
-                status = attempt_status
+            for repeat in range(1, requests_per_size + 1):
+                attempt_status = self.attempt("context", length, 1, 1, OUTPUT, pass_number=repeat)
+                if attempt_status >= 128 or attempt_status == 124:
+                    status = attempt_status
+                    break
+                status = status or attempt_status
+            if status >= 128 or status == 124:
                 break
-            status = status or attempt_status
         write_json(self.directory / f"context-summary-{uuid4().hex}.json", {
             "effective_cap": self.args.cap, "context_size": self.args.context_size,
+            "requests_per_size": requests_per_size,
             "largest_successful_input": self.largest,
             "skipped": skipped, "exit_code": status,
         })
@@ -337,7 +342,9 @@ def main():
                         help="Run one baseline input size")
     parser.add_argument("--concurrency", type=int, choices=BASELINE_CONCURRENCIES,
                         help="Run one baseline concurrency")
-    parser.add_argument("--context-size", choices=CONTEXT_SIZES, help="Run one context probe")
+    parser.add_argument("--context-size", choices=CONTEXT_SIZES, help="Test one context size")
+    parser.add_argument("--context-requests", type=int, metavar="N",
+                        help="Run N sequential requests per context size (default: 1)")
     parser.add_argument("--passes", type=int, default=2, choices=(1, 2))
     parser.add_argument("--seed", type=int)
     parser.add_argument("--timeout", type=int, default=1800, help="Seconds per attempt")
@@ -358,8 +365,10 @@ def main():
         parser.error("Provide --cap from the server restarted with max-model-len auto")
     if args.mode != "baseline" and (args.input_tokens or args.concurrency):
         parser.error("--input-tokens and --concurrency apply to baseline mode")
-    if args.mode != "context" and args.context_size:
-        parser.error("--context-size applies to context mode")
+    if args.mode != "context" and (args.context_size or args.context_requests is not None):
+        parser.error("--context-size and --context-requests apply to context mode")
+    if args.context_requests is not None and args.context_requests < 1:
+        parser.error("--context-requests must be at least 1")
     if args.mode != "speed" and args.speed_file:
         parser.error("--speed-file applies to speed mode")
     try:

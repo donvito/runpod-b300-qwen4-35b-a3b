@@ -50,10 +50,18 @@ If vLLM is already running with `auto`, go straight to the probes below. If you 
 VLLM_ENGINE_READY_TIMEOUT_S=1800 bash scripts/serve.sh auto
 ```
 
-Once vLLM is ready, run all three context probes and export the report.
+Once vLLM is ready, run five requests per context size and export the report.
 
 ```bash
 bash scripts/run_benchmarks.sh context
 ```
 
 The script reads the effective cap from `/v1/models`. If the API omits it, pass `--cap` with the verified token cap from the startup log. One request runs at a time at 128K, 256K, and near 1M. Targets must leave room for 256 output tokens and 1,024 extra tokens. Find the largest successful input in `results/context/context-summary-*.json`.
+
+This schedules up to 15 requests. Each request gets its own seed, run ID, metrics, and cost row. Compare latency across the repeated requests for each size. The per-request p50 and p95 columns show that individual request’s latency.
+
+For a quick fit check, run one request per size.
+
+```bash
+bash scripts/run_benchmarks.sh context --context-requests 1
+```

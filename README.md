@@ -230,6 +230,8 @@ To run SPEED-Bench and long-context probes in one vLLM session, start with `auto
 
 If SPEED-Bench asks you to run Pod setup, install the missing tools and retry while vLLM keeps running. [SPEED-Bench setup and retry](docs/optional-benchmarks.md#if-the-speed-bench-tools-are-missing)
 
+The long-context command runs five requests per size, one at a time. For a quick fit check, add `--context-requests 1`.
+
 ### 5. Connect an OpenAI-compatible client (optional)
 
 | Client location | Base URL | Authentication |
@@ -257,7 +259,44 @@ curl -fsS "$RUNPOD_BASE_URL/chat/completions" \
 
 ### 6. Connect a coding agent (optional)
 
-Complete step 5 and leave the gateway running. For tool use, add `--agent` after `"$CONTEXT_CAP"` in the [startup block](#2-start-vllm). If vLLM is already running, stop it before relaunching. [How to stop the background server](docs/serve.md#restart-or-change-the-context-cap)
+Complete step 5 and leave the gateway running. Pi and DeepSeek Harness need vLLM’s tool parser for tool calls. `auto` is the default context size, and `--agent` must be the second argument. Pass `auto --agent` together.
+
+After [stopping the existing vLLM server](docs/serve.md#restart-or-change-the-context-cap), run this in the Pod:
+
+```bash
+cd /workspace/runpod-b300-qwen4-35b-a3b
+set -a
+. ./.env
+set +a
+
+mkdir -p "$RESULTS"
+log=$(mktemp "$RESULTS/serve-console.XXXXXX")
+VLLM_ENGINE_READY_TIMEOUT_S=1800 nohup bash scripts/serve.sh auto --agent \
+  >"$log" 2>&1 </dev/null &
+
+tail -F "$log"
+```
+
+Check that the new log’s `command:` line contains `--max-model-len auto` and `--tool-call-parser qwen4`. Once the server is ready, press Ctrl-C to exit the log view and test tool parsing on localhost before connecting either client.
+
+```bash
+curl -fsS "http://127.0.0.1:$PORT/v1/chat/completions" \
+  -H 'Content-Type: application/json' --data-binary @- <<'JSON'
+{
+  "model": "Qwen/Qwen4-35B-A3B-FP8",
+  "messages": [{"role": "user", "content": "Call the ping tool now."}],
+  "tools": [{"type": "function", "function": {
+    "name": "ping",
+    "description": "Check whether tool calls work.",
+    "parameters": {"type": "object", "properties": {}, "additionalProperties": false}
+  }}],
+  "tool_choice": "auto",
+  "max_tokens": 256
+}
+JSON
+```
+
+Look for `ping` in `choices[0].message.tool_calls[0].function.name`. The client can use a smaller context window than vLLM’s effective cap. Use the cap reported by the server if you want the client to use the full window.
 
 #### Terminal: Pi
 
@@ -308,7 +347,7 @@ Use [DeepSeek Harness Desktop](https://github.com/deepseek-ai/deepseek-harness/b
 
 Save the provider, select the model, and try the same README summary prompt.
 
-Restart vLLM without `--agent` before recording baseline benchmarks.
+Relaunch vLLM with `65536` before recording the synthetic baseline.
 
 ### When you finish
 
